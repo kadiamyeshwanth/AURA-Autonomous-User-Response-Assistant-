@@ -1,63 +1,104 @@
 # AURA — Autonomous User Response Assistant
 
-An incremental Windows desktop assistant, built around replaceable voice, understanding, action, and UI components.
+A voice-controlled Windows desktop companion: an animated avatar that listens
+for "AURA", understands natural-language requests, performs actions on your
+computer behind a permission layer, talks back, and remembers what you ask it
+to. Built from the ground up in Python; external libraries are used only for
+speech, audio and model inference.
 
-## Current milestone
+```
+mic → wake word → speech-to-text → IntentParser (regex, offline)
+                                 → LLMIntentClassifier (local Ollama, only when regex can't place it)
+                                 → CommandPlanner → SecurityPolicy → action module → response → TTS
+                                                                                            ↘ avatar state
+```
 
-The first working slice implements `text → intent → security → action → response` for opening a small, safe allow-list of Windows applications. It is intentionally dependency-free so the core can be tested before microphone, speech, or UI work begins.
+## Status
+
+Working today: application/browser/website/YouTube control, folders and files
+(create, find, rename, move, delete-to-Recycle-Bin), system status and controls
+(battery, storage, time, clipboard, network, IP, screenshot, lock, shutdown,
+restart, settings), volume and media keys, timers, reminders ("in 10 minutes"
+or "at 8 pm"), focus sessions, a task list, explicit long-term memory
+("remember that my project folder is D:/Projects" → "open my project"),
+follow-ups ("find my resume" → "delete this file"), compound commands
+("open Chrome and search for reinforcement learning"), YAML workflows,
+read-only git commands, local (Ollama) or OpenAI conversation, and a
+procedural avatar with seven states.
+
+Not yet: lip sync, offline speech recognition, a local wake-word model, an
+installer. See `docs/project-log/session-log.md` for the roadmap.
+
+## Run it
+
+```powershell
+python -m pip install -r requirements.txt
+python main.py                    # desktop avatar + tray + wake-word listener
+python main.py --dry-run          # same, but no action is ever performed
+python main.py --text "open calculator" --dry-run
+python main.py --startup          # register AURA to start with Windows
+```
+
+In the avatar window: click **🎤 Start** to speak one command, or right-click
+the avatar to type one. The tray icon has Settings (wake word, confirmations,
+microphone) and Quit.
+
+## Conversation and understanding
+
+- **Offline first.** A deterministic parser handles ~90 tested phrasings with
+  no model at all (`tests/test_parser_regression.py` is the scoreboard).
+- **Local model second.** If [Ollama](https://ollama.com) is running
+  (`ollama run gemma3` once), phrasings the parser can't place — "put the sound
+  down a bit", "I need to see my downloads" — are classified by the local model.
+  Because that is a guess, anything that changes state is read back first:
+  *"I think you want me to open your Downloads folder. Should I?"*
+  Ollama also answers general questions, and it is shown what the command
+  system actually did so it never invents actions. Set `ollama_model` in
+  `~/.aura/config.json` or `AURA_OLLAMA_MODEL` to change the model;
+  `llm_intent_enabled: false` turns the fallback off.
+- **OpenAI optional.** With `OPENAI_API_KEY` set in your user environment
+  (never in source), it is used for conversation when Ollama is unavailable.
+
+## Safety model
+
+Every action passes `aura/security/policy.py`:
+
+- **Safe** actions run immediately (open a known app, check battery, search).
+- **Confirm** actions ask first (close an app, create/rename/move/delete files,
+  git commands, launching a program that isn't on the known list).
+- **High-risk** actions always ask and cannot be relaxed (shutdown, restart,
+  sign out, delete, move, rename, launching discovered executables).
+- Refusals happen before the prompt when the answer would be no anyway
+  (closing `explorer.exe`, `git branch -D`, an unknown target folder).
+- `--dry-run` reaches every module; nothing is launched, killed, locked or
+  written.
+- Disk formatting/wiping is refused outright.
+
+## What leaves your computer
+
+- Wake-word detection and speech-to-text currently use Google's speech
+  service through the `SpeechRecognition` library, so **microphone audio is
+  sent to Google while the wake-word listener is enabled**. Disable the wake
+  word in Settings to send audio only when you press Start. Offline
+  recognition is planned.
+- With `OPENAI_API_KEY` set, conversation text (and recent history) goes to
+  OpenAI. Without it, nothing else leaves the machine; Ollama runs locally.
+- Text-to-speech is Windows SAPI, local.
+
+## Data
+
+Everything AURA stores lives in `~/.aura` (override with `AURA_HOME`):
+`config.json`, `memory.json`, `tasks.json`, `skills/*.yaml` (custom
+workflows), `logs/aura.log` and `logs/commands.jsonl` (an audit trail with
+secrets masked).
+
+## Development
 
 ```powershell
 python -m unittest discover -s tests -v
-python main.py --text "open calculator"
-python main.py --dry-run
 ```
 
-The command only executes after you run it. Supported initial apps: Calculator, Notepad, File Explorer, Command Prompt, and PowerShell.
-
-## Desktop shell
-
-Run `python main.py --dry-run` to open AURA's current PySide desktop companion without performing actions. It has an avatar, a system tray, wake-word listening, and a typed-command control revealed with a right-click.
-
-## Voice prototype
-
-The desktop shell now speaks its results locally through Windows text-to-speech. For microphone recognition, install the two Python packages once:
-
-```powershell
-python -m pip install -r requirements.txt
-```
-
-Restart AURA, select your actual **Microphone** or **Microphone Array** in the new device selector, choose **Speak**, then say “open calculator.” This prevents accidental selection of Stereo Mix or speaker-output devices. The spoken clip is sent to Google's speech-recognition service only when you press **Speak**; typed commands remain available at all times.
-
-If AURA reports that voice setup is incomplete, rerun the same install command and restart it. The dependency list includes every package needed for microphone capture and transcription.
-
-## Real AI conversation (optional)
-
-Set an OpenAI API key in your own Windows user environment (never paste it into source code or chat), restart the terminal, then reinstall dependencies and launch AURA:
-
-```powershell
-setx OPENAI_API_KEY "your_key_here"
-python -m pip install -r requirements.txt
-python main.py
-```
-
-When the key is present, AURA uses an OpenAI model for non-command conversation and keeps the last six user/assistant turns in memory for that running session. Computer commands remain local and use AURA's existing permission layer.
-
-## Free local AI conversation (Ollama)
-
-Install Ollama for Windows from https://ollama.com, then in a new terminal download and run a local model once:
-
-```powershell
-ollama run gemma3
-```
-
-After the model is ready, start AURA normally. It automatically prefers the local Ollama model at `http://localhost:11434`, so no API key, billing account, or message data leaves your computer. This uses the model's disk space and your laptop's CPU/GPU.
-
-## Planned sequence
-
-1. Core command loop (current)
-2. Desktop shell and visible state indicator (current)
-3. Text-to-speech and push-to-talk speech recognition
-4. Wake word and background/tray behaviour
-5. Conversation (starter responses for greetings, identity, capabilities, and time are current)
-6. File/browser/system actions with confirmations
-7. Avatar, animation, memory, developer tools, and screen awareness
+Tests run in an isolated `AURA_HOME` with the model backends stubbed, so they
+never touch your data or the network. CI runs the same suite on
+`windows-latest`. Architecture notes and the change log are in
+`docs/project-log/`.

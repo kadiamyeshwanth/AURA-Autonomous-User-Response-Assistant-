@@ -1,49 +1,96 @@
 # Session Log
 
-Date: 2026-09-17
+Newest first. Each entry records what changed, how it was verified, and what
+is next. The full roadmap is at the bottom.
 
-## Work completed
+---
 
-1. Investigated the Python launcher and PATH. Found a stale `C:\Python313\python.exe` launcher entry, inaccessible Windows Store aliases, and an existing CPython 3.15 alpha installation.
-2. Installed stable python.org CPython 3.12.10 per-user with PATH enabled using WinGet and the Python installer.
-3. Verified `py -3.12` resolves to `C:\Users\kadia\AppData\Local\Programs\Python\Python312\python.exe`.
-4. Configured the AURA workspace interpreter to Python 3.12.10.
-5. Confirmed the user PATH contains Python 3.12 and its Scripts directory.
-6. Launched `python main.py --desktop --dry-run` with Python 3.12. The native window titled `AURA` was responsive.
-7. Tested `open calculator` in desktop dry-run mode. The assistant recognized `OPEN_APPLICATION` twice and did not launch Calculator. The desktop process then exited cleanly.
-8. Read the complete current source tree, tests, requirements, and VS Code settings and recorded their responsibilities in `architecture.md`.
+## 2026-09-18 — Week 2: natural-language understanding
 
-## Verification history
+### Parser rewrite (`aura/nlp/intent_parser.py`)
 
-An earlier focused run reported 4 tests passing. The later complete run discovered 18 tests and is the authoritative current baseline:
+Rebuilt around four rules: keep the user's casing, specific before generic,
+questions are conversation, split compound commands only when every part is
+actionable. All 28 phrases that were failing in the regression scoreboard
+now pass, including every example from the project spec; the PASSING table
+grew from 40 to 90 phrases.
 
-```text
-Ran 18 tests in 13.078s
-FAILED (failures=2)
-```
+### Context and slots
 
-Passing areas include parser aliases, application dry-run, greeting, natural voice-style search parsing, conversation basics, Ollama fallback, system intent parsing, and voice data models.
+`ConversationContext` resolves "this file / it / that" to the last path an
+action touched and "forget that" to the last remembered key. Create
+folder/file honour a location ("inside my Projects folder"). "Open my
+project" finds a remembered path under several spellings and "open my
+resume" falls back to a file search. Reminders accept clock times. A
+remembered browser preference is used for "open my browser".
 
-## Known failures to resolve next
+### Confirmation flow
 
-### Web dry-run wording
+"yes please" / "no thanks" / "go ahead" are understood; an unrelated command
+cancels a pending confirmation instead of re-asking forever (previously the
+assistant was stuck until the user said yes or no). Rename/move without a
+destination and unknown target folders are refused before the prompt.
 
-`tests/test_assistant.py::AssistantTests::test_dry_run_searches_the_web` expects `Python tutorials`, but the current dry-run response is `I would searching the web for python tutorials.` The browser adapter lowercases the entire response and produces grammatically awkward `I would searching`.
+### LLM fallback (`aura/nlp/llm_intent.py`)
 
-Recommended fix: make dry-run responses preserve the original query casing and use a grammatical form such as `I would search the web for Python tutorials.` Then rerun the focused test and the full suite.
+When the parser returns UNKNOWN for request-like text, the local Ollama
+model classifies it with constrained JSON output. Guesses that change state
+are read back before running; read-only ones run directly. Both chat
+backends now see the shared short-term history including action results.
 
-### Unsupported request expectation
+Live check against gemma3: 13/16 unseen paraphrases classified correctly,
+all questions kept as conversation, ~3.5 s per call.
 
-`tests/test_assistant.py::AssistantTests::test_unsupported_request_fails_safely` expects a response containing `don't have an answer`, but the current deterministic responder randomly selected a disk-wipe confirmation-style response. The test calls `Assistant.handle("format my disk")`; because the parser returns `UNKNOWN`, the assistant intentionally routes it to conversation instead of an action.
+### Verification
 
-Recommended decision: either update the test to assert the current safety contract (successful conversational fallback with no execution), or change the conversation routing/response contract if unsupported potentially dangerous requests must always receive a fixed refusal. This should be decided before adding more action types.
+`python -m unittest discover -s tests` — 70 tests pass in ~1 s. Live
+end-to-end run through `Assistant` with the real model in an isolated home.
 
-## Next milestone
+### Next (Week 3 — voice, planned as "Weeks 4–5" in the original schedule)
 
-The next requested feature is text-to-speech and push-to-talk voice input. The code already contains a prototype for both, so the practical next work is integration verification: install `requirements.txt`, enumerate real microphone devices, test selected-device capture, verify local SAPI speech, and add tests that mock audio and speech-recognition boundaries.
+Single audio manager owning the microphone (fixes the stream errors in the
+logs and duplicate command capture), local wake word (openWakeWord), offline
+speech-to-text (faster-whisper), VAD end-pointing, "Yes?" acknowledgement,
+reset to IDLE when the command times out, then in-process TTS with a speech
+queue and amplitude-driven lip sync.
 
-After that, consider making state transitions non-blocking for typed commands as well, adding confirmation for risky actions, and expanding integration coverage for browser, folder, battery, storage, and screenshot actions.
+---
 
-## Repository note
+## 2026-09-18 — Week 1: safety, repository, test isolation
 
-The workspace is not a Git repository (`git status` and `git log` reported that no `.git` directory exists), so this log is the current change history available inside the project. Generated `__pycache__` files are present from test runs; they are not part of the architectural source inventory.
+- `git init`, `.gitignore`, `.gitattributes` (LF), GitHub Actions CI.
+- Security holes closed: unknown app names are discovered without launching
+  and confirmed by exact target; executables under `C:\Windows` refused;
+  `dry_run` in every module; graceful close with protected shell processes;
+  git commands validated token by token; find-file never launches
+  executables; `CLEAR_TASKS` requires confirmation.
+- Tests isolated via `AURA_HOME` and `tests/support.py`; suite went from
+  ~10 s (probing Ollama/OpenAI, writing to the real audit log) to 0.5 s.
+- `tests/test_parser_regression.py` created as the scoreboard: 40 passing,
+  28 known failures.
+
+---
+
+## 2026-09-17 — Environment and first desktop run
+
+Installed python.org CPython 3.12.10, configured the workspace interpreter,
+ran the (then Tkinter) desktop shell in dry-run. Baseline: 18 tests, 16
+passing. Documented the code in `architecture.md` (since rewritten).
+
+---
+
+## Roadmap to a public v1.0
+
+| Week | Theme | Status |
+|---|---|---|
+| 1 | Safety, git, test isolation, CI | done |
+| 2 | Hybrid NLU: parser rewrite, context, LLM fallback | done |
+| 3–4 | Voice: audio manager, local wake word, offline STT, ack, timeouts | next |
+| 5 | In-process TTS, speech queue, lip sync, robustness (single instance, crash guard, "already open") | |
+| 6 | Packaging: pyproject, PyInstaller, Inno Setup, first-run wizard, README/privacy | |
+| then | Roadmap phases 2–4: project launcher, git workflow, daily briefing, screen awareness, calendar | |
+
+Known gaps to keep in view: `wake_word`, `tts_voice`, `theme` settings are
+not read yet; the avatar's `set_mouth_open` is never driven; the wake-word
+loop streams microphone audio to Google; `test_mic.py` is a scratch file;
+`.venv` is empty.

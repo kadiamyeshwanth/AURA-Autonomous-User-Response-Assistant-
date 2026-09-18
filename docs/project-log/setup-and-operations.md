@@ -1,66 +1,66 @@
 # Setup And Operations
 
-## Python repair completed
+## Python
 
-The original environment had a stale launcher entry for `C:\Python313\python.exe`, Windows Store aliases for Python 3.11/3.12, and a terminal resolving `python` to `WindowsApps`. A stable python.org CPython 3.12.10 installer was downloaded and installed per-user with PATH enabled.
+python.org CPython 3.12 installed per-user at
+`C:\Users\kadia\AppData\Local\Programs\Python\Python312\python.exe`, on PATH.
+`py -3.12` also resolves to it. The `.venv` directory in the project is an
+empty shell; packages are installed into the global 3.12 interpreter.
 
-Verified executable:
+## Install
 
-`C:\Users\kadia\AppData\Local\Programs\Python\Python312\python.exe`
-
-The user PATH contains these entries:
-
-- `C:\Users\kadia\AppData\Local\Programs\Python\Python312\`
-- `C:\Users\kadia\AppData\Local\Programs\Python\Python312\Scripts\`
-
-The workspace interpreter was explicitly configured to the verified 3.12 executable. New terminals should resolve `python` to it after the shell environment refreshes. `py -3.12` resolves directly even in an older shell.
-
-## Install dependencies
-
-From `E:\project\AURA` in a refreshed PowerShell terminal:
+From `E:\project\AURA`:
 
 ```powershell
 python -m pip install -r requirements.txt
 ```
 
-This installs voice capture/transcription and optional OpenAI support. The core dry-run path is otherwise dependency-free.
+This installs PySide6 (UI), sounddevice/PyAudio/SpeechRecognition (voice),
+psutil/pywin32/pycaw/comtypes (system control), Send2Trash, PyYAML and the
+optional `openai` client.
 
-## Run tests
+## Optional local model
+
+Install Ollama for Windows, then once:
+
+```powershell
+ollama run gemma3
+```
+
+AURA looks for it at `http://localhost:11434` (`AURA_OLLAMA_HOST` overrides)
+and uses `gemma3` (`ollama_model` setting or `AURA_OLLAMA_MODEL`). Without
+it, the regex parser still works fully; only paraphrases and free
+conversation lose their model.
+
+## Run
+
+```powershell
+python main.py                              # avatar + tray + wake-word listener
+python main.py --dry-run                    # plans everything, executes nothing
+python main.py --text "open calculator"     # one command, no UI, exit code 0/1
+python main.py --startup                    # add AURA to HKCU\...\Run
+```
+
+## Tests
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-For an unambiguous interpreter selection:
+70 tests, about one second. They run in a temporary `AURA_HOME` with the
+model backends stubbed, so they never touch `~/.aura` or the network.
+`.github/workflows/ci.yml` runs the same command on `windows-latest`.
 
-```powershell
-py -3.12 -m unittest discover -s tests -v
-```
+## Where things live at runtime
 
-## Run the command-line prototype
+`~/.aura` (or `$AURA_HOME`): `config.json`, `memory.json`, `tasks.json`,
+`skills/*.yaml`, `logs/aura.log` (rotating), `logs/commands.jsonl` (audit).
 
-```powershell
-python main.py --text "open calculator" --dry-run
-```
+## Useful checks
 
-Remove `--dry-run` only when intentionally allowing the supported Windows action to execute.
-
-## Run the desktop shell
-
-```powershell
-python main.py --desktop --dry-run
-```
-
-The window is borderless, always on top, draggable, and includes typed input. Enter `open calculator` to exercise the state path without launching Calculator. The expected visible progression is thinking, working, done, then ready after speech completion.
-
-Install voice dependencies and restart AURA to use the device selector and Speak button. Recognition occurs only after pressing Speak, records five seconds, and sends the clip to Google's speech service. Windows speech output is local through SAPI.
-
-## Optional conversation providers
-
-Ollama is attempted first for non-command conversation at `localhost:11434`, using `gemma3` by default. Override with `AURA_OLLAMA_MODEL`.
-
-OpenAI is attempted next only when `OPENAI_API_KEY` is set. Set `AURA_MODEL` to override the default model. Keep keys in Windows user environment variables, never in source or project logs.
-
-## Known baseline status
-
-The latest full run under Python 3.12.10 ran 18 tests: 16 passed and 2 failed. See `session-log.md` for the exact failures and the recommended next engineering step. No Python diagnostics were reported by the editor check.
+- `python main.py --dry-run --text "<phrase>"` shows how a phrase is
+  interpreted without doing anything.
+- `~/.aura/logs/aura.log` records `Intents via PARSER|LLM|WORKFLOW: …` for
+  every turn, and `LLM intent for …: NAME (confidence)` for fallback calls.
+- `~/.aura/logs/commands.jsonl` is the audit trail; entries from the LLM
+  path are prefixed `LLM:`.
