@@ -28,6 +28,7 @@ _DEFAULTS: dict[str, Any] = {
     "confirm_dangerous_actions": True,
     "ollama_model": "gemma3",
     "llm_intent_enabled": True,
+    "first_run_done": False,
     "openai_model": "gpt-4o-mini",
 }
 

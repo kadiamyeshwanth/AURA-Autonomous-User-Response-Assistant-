@@ -1,1 +1,3 @@
-"""AURA application package."""
+"""AURA - Autonomous User Response Assistant."""
+
+__version__ = "1.0.0b1"

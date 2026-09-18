@@ -22,13 +22,16 @@ def is_registered() -> bool:
 def register_startup() -> bool:
     """Register AURA to run when Windows starts."""
     try:
-        # Construct the command to launch main.py using pythonw.exe (no console)
-        pythonw = Path(sys.executable).parent / "pythonw.exe"
-        if not pythonw.exists():
-            pythonw = Path(sys.executable)
-            
-        main_py = Path(__file__).parent.parent.parent / "main.py"
-        command = f'"{pythonw}" "{main_py}"'
+        if getattr(sys, "frozen", False):
+            # Packaged build: the executable itself.
+            command = f'"{sys.executable}"'
+        else:
+            # From source: pythonw.exe (no console window) running main.py.
+            pythonw = Path(sys.executable).parent / "pythonw.exe"
+            if not pythonw.exists():
+                pythonw = Path(sys.executable)
+            main_py = Path(__file__).parent.parent.parent / "main.py"
+            command = f'"{pythonw}" "{main_py}"'
         
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _REG_PATH, 0, winreg.KEY_WRITE) as key:
             winreg.SetValueEx(key, _APP_NAME, 0, winreg.REG_SZ, command)

@@ -5,6 +5,35 @@ is next. The full roadmap is at the bottom.
 
 ---
 
+## 2026-09-19 — Week 6: packaging
+
+- `pyproject.toml` (metadata, dependencies, `aura` entry point, ruff config);
+  `aura.__version__ = "1.0.0b1"`; `CHANGELOG.md`.
+- App icon drawn with Pillow (`assets/aura.ico` / `.png`), used by the window
+  and tray; `asset_path()` / `builtin_skills_dir()` resolve bundled files
+  from source or from a PyInstaller bundle.
+- First-run wizard (`aura/ui/first_run.py`): microphone, wake word, start
+  with Windows, and an honest note about the one-time model download.
+- Settings panel rewritten to cover every setting: microphone, wake word,
+  acknowledgement text, speech engine, voice and rate, confirmations,
+  greeting, local-model fallback and model name, start with Windows, debug.
+- `--selftest` imports every runtime dependency and probes devices, models
+  and Ollama; `--version`.
+- PyInstaller spec (`aura.spec`): one-dir build, 460 MB, collects Vosk,
+  ctranslate2/faster-whisper, tokenizers, sounddevice's PortAudio, pywin32.
+  SAPI uses comtypes dynamic dispatch so no generated wrappers are needed
+  when frozen. Startup registration points at the exe when frozen.
+- Inno Setup script (`installer/aura.iss`): per-user install to
+  `%LOCALAPPDATA%\Programs\AURA`, optional desktop/startup shortcuts,
+  keeps `~/.aura` on uninstall. Inno Setup is not installed on this
+  machine, so the script is untested end to end.
+
+Verification: `dist/AURA/AURA.exe --selftest` passes all seven checks
+inside the frozen build; `--text` mode and the bundled "start coding"
+workflow work from the exe; 94 tests.
+
+---
+
 ## 2026-09-19 — Week 5: in-process speech, lip sync, robustness
 
 ### Speech (`aura/voice/text_to_speech.py`)
@@ -195,7 +224,7 @@ passing. Documented the code in `architecture.md` (since rewritten).
 | 2 | Hybrid NLU: parser rewrite, context, LLM fallback | done |
 | 3 | Voice: audio manager, local wake word, offline STT, ack, timeouts | done |
 | 5 | In-process TTS, speech queue, lip sync, robustness (single instance, crash guard, "already open") | done |
-| 6 | Packaging: pyproject, PyInstaller, Inno Setup, first-run wizard, README/privacy | |
+| 6 | Packaging: pyproject, PyInstaller, Inno Setup, first-run wizard, README/privacy | done (installer script untested: Inno Setup not installed) |
 | then | Roadmap phases 2–4: project launcher, git workflow, daily briefing, screen awareness, calendar | |
 
 Known gaps to keep in view: the `theme` setting is not read yet; "AURA open chrome" said

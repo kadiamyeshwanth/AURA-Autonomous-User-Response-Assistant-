@@ -28,18 +28,24 @@ procedural avatar with seven states.
 
 Voice is offline by default: a Vosk keyword spotter for the wake word and
 Whisper (`base.en`) for commands, both running locally; speech output is
-Windows SAPI in-process, and the avatar's mouth follows it. Not yet: an
-installer. See `docs/project-log/session-log.md` for the roadmap.
+Windows SAPI in-process, and the avatar's mouth follows it. See
+`docs/project-log/session-log.md` for the roadmap and `CHANGELOG.md`.
 
 ## Run it
+
+From source:
 
 ```powershell
 python -m pip install -r requirements.txt
 python main.py                    # desktop avatar + tray + wake-word listener
 python main.py --dry-run          # same, but no action is ever performed
 python main.py --text "open calculator" --dry-run
-python main.py --startup          # register AURA to start with Windows
+python main.py --selftest         # check every dependency, device and model
 ```
+
+Or build the app: `python -m PyInstaller aura.spec` gives `dist\AURA\AURA.exe`;
+`installerura.iss` (Inno Setup) wraps it in a per-user installer. On first
+launch a short wizard picks your microphone and wake-word preference.
 
 Say **"AURA"**, pause, and after AURA answers *"Yes?"* give your command. Or
 click **🎤 Start** to speak one command without the wake word, or right-click

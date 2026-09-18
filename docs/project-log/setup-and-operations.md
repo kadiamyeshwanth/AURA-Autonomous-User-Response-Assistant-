@@ -67,3 +67,20 @@ model backends stubbed, so they never touch `~/.aura` or the network.
   every turn, and `LLM intent for …: NAME (confidence)` for fallback calls.
 - `~/.aura/logs/commands.jsonl` is the audit trail; entries from the LLM
   path are prefixed `LLM:`.
+
+## Build a release
+
+```powershell
+python -m pip install pyinstaller
+python -m PyInstaller aura.spec --noconfirm     # → dist\AURA\AURA.exe (one-dir, ~460 MB)
+dist\AURA\AURA.exe --selftest                  # every dependency loads inside the bundle
+```
+
+Then, with Inno Setup 6 installed, `iscc installerura.iss` produces
+`installer\Output\AURA-Setup-<version>.exe`. The installer is per-user
+(no UAC prompt) and leaves `~/.aura` alone on uninstall. Without code
+signing, Windows SmartScreen will warn on first launch of a downloaded
+installer; that is expected for an unsigned beta.
+
+Bump the version in `aura/__init__.py`, `pyproject.toml` and
+`installer/aura.iss` together.

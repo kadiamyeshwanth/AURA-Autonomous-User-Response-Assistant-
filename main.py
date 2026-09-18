@@ -6,6 +6,7 @@ import sys
 import threading
 from datetime import datetime
 
+from aura import __version__
 from aura.config.paths import aura_home
 from aura.config.settings import get_settings
 from aura.core.assistant import Assistant
@@ -22,6 +23,67 @@ def greeting() -> str:
     return f"Good {part}. I'm AURA. Ready when you are."
 
 
+def selftest() -> int:
+    """Import every runtime dependency and probe devices/models. Exit 0 when all pass."""
+    checks: list[tuple[str, str]] = []
+
+    def check(name: str, fn) -> None:
+        try:
+            detail = fn() or "ok"
+            checks.append((name, f"OK   {detail}"))
+        except Exception as exc:  # report, never abort
+            checks.append((name, f"FAIL {exc}"))
+
+    def ui():
+        from PySide6 import QtWidgets  # noqa: F401
+        return "PySide6"
+
+    def audio():
+        from aura.voice.audio import AudioManager
+        devices = AudioManager.input_devices()
+        return f"{len(devices)} input device(s)"
+
+    def vosk_check():
+        import vosk  # noqa: F401
+        from aura.voice.wake_word import VOSK_MODEL_NAME
+        path = aura_home() / "models" / VOSK_MODEL_NAME
+        return "model installed" if path.exists() else "model not downloaded yet (first launch will fetch it)"
+
+    def whisper_check():
+        import faster_whisper  # noqa: F401
+        import ctranslate2  # noqa: F401
+        return f"faster-whisper {faster_whisper.__version__}"
+
+    def sapi():
+        from aura.voice.text_to_speech import SapiSynthesizer
+        names = SapiSynthesizer().voice_names
+        return f"{len(names)} voice(s)"
+
+    def win32():
+        import win32gui  # noqa: F401
+        import win32clipboard  # noqa: F401
+        import psutil  # noqa: F401
+        return "pywin32, psutil"
+
+    def ollama():
+        from aura.conversation.ollama import OllamaClient
+        client = OllamaClient()
+        return f"reachable ({client.model})" if client.available() else "not running (optional)"
+
+    for name, fn in (("UI", ui), ("Microphone", audio), ("Wake word (Vosk)", vosk_check),
+                     ("Speech-to-text (Whisper)", whisper_check), ("Text-to-speech (SAPI)", sapi),
+                     ("Windows integration", win32), ("Local model (Ollama)", ollama)):
+        check(name, fn)
+
+    width = max(len(name) for name, _ in checks)
+    for name, status in checks:
+        print(f"{name:<{width}}  {status}")
+    failed = [name for name, status in checks if status.startswith("FAIL")]
+    print()
+    print(f"AURA {__version__}: {'all checks passed' if not failed else 'FAILED: ' + ', '.join(failed)}")
+    return 1 if failed else 0
+
+
 def _log_uncaught(exc_type, exc, tb) -> None:
     """Uncaught exceptions go to the log instead of vanishing under pythonw."""
     logging.getLogger("aura").critical("Uncaught exception", exc_info=(exc_type, exc, tb))
@@ -32,7 +94,12 @@ def main() -> int:
     parser.add_argument("--text", help="Run a single text command and exit")
     parser.add_argument("--dry-run", action="store_true", help="Plan but do not execute destructive actions")
     parser.add_argument("--startup", action="store_true", help="Register AURA in Windows startup")
+    parser.add_argument("--selftest", action="store_true", help="Check every runtime dependency and exit")
+    parser.add_argument("--version", action="version", version=f"AURA {__version__}")
     args = parser.parse_args()
+
+    if args.selftest:
+        return selftest()
 
     settings = get_settings()
     setup_logging(debug=settings.get("debug_mode", False))
@@ -73,6 +140,11 @@ def main() -> int:
 
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)  # Keep running in tray when window is hidden
+
+    if not settings.get("first_run_done", False):
+        from aura.ui.first_run import FirstRunDialog
+
+        FirstRunDialog().exec()  # microphone, wake word, startup; sets first_run_done
 
     window: DesktopWindow | None = None
     listener: VoiceListener | None = None

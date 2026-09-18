@@ -4,7 +4,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from aura.config.paths import aura_home
+from aura.config.paths import aura_home, builtin_skills_dir
 from aura.core.models import Intent
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,7 @@ class WorkflowRegistry:
             logger.warning("PyYAML is unavailable; custom workflows are disabled.")
             return
         self.directory.mkdir(parents=True, exist_ok=True)
-        builtins = Path(__file__).resolve().parents[2] / "skills"
+        builtins = builtin_skills_dir()
         for source in (builtins, self.directory):
             self._load_directory(source, yaml)
 

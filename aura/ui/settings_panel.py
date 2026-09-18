@@ -2,94 +2,159 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, 
-    QCheckBox, QComboBox, QPushButton, QFormLayout
+    QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLineEdit, QPushButton,
+    QSpinBox, QVBoxLayout, QWidget,
 )
 
 from aura.config.settings import get_settings
+from aura.utils import startup
 from aura.voice.audio import AudioManager
 
 
 class SettingsPanel(QWidget):
-    """Floating window for AURA configuration."""
+    """Every user-facing setting, grouped: voice, behaviour, models, Windows."""
 
     def __init__(self, listener=None, parent=None) -> None:
         super().__init__(parent)
         self.settings = get_settings()
         self.listener = listener
-        
+
         self.setWindowTitle("AURA Settings")
-        self.setFixedSize(350, 250)
-        
-        # Make it a normal window (not always on top)
+        self.setMinimumWidth(420)
         self.setWindowFlags(Qt.WindowType.Window)
-        
+
         self._init_ui()
+
+    # ------------------------------------------------------------------ #
+    # UI                                                                   #
+    # ------------------------------------------------------------------ #
 
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)
-        form = QFormLayout()
-        
-        # 1. Wake word toggle
-        self.chk_wake_word = QCheckBox()
-        self.chk_wake_word.setChecked(self.settings.get("wake_word_enabled", True))
-        form.addRow("Enable Wake Word ('AURA'):", self.chk_wake_word)
-        
-        # 2. Dangerous confirmations
-        self.chk_confirm = QCheckBox()
-        self.chk_confirm.setChecked(self.settings.get("confirm_dangerous_actions", True))
-        form.addRow("Confirm Dangerous Actions:", self.chk_confirm)
-        
-        # 3. Microphone selector
+
+        # ---- Voice ------------------------------------------------------
+        voice = QGroupBox("Voice")
+        form = QFormLayout(voice)
+
         self.cmb_mic = QComboBox()
         self._devices = AudioManager.input_devices()
-        
         current_mic = self.settings.get("microphone_index")
-        idx_to_select = -1
-        
-        for i, device in enumerate(self._devices):
+        for device in self._devices:
             self.cmb_mic.addItem(device.name, device.index)
             if device.index == current_mic:
-                idx_to_select = i
-                
-        if idx_to_select >= 0:
-            self.cmb_mic.setCurrentIndex(idx_to_select)
-        elif self._devices:
-            # Try to select something with "mic" in it
-            for i, device in enumerate(self._devices):
-                if "mic" in device.name.lower():
-                    self.cmb_mic.setCurrentIndex(i)
-                    break
-            if self.cmb_mic.currentIndex() < 0:
-                self.cmb_mic.setCurrentIndex(0)
-                    
+                self.cmb_mic.setCurrentIndex(self.cmb_mic.count() - 1)
+        if self.cmb_mic.currentIndex() < 0 and self._devices:
+            self.cmb_mic.setCurrentIndex(0)
         form.addRow("Microphone:", self.cmb_mic)
-        
-        layout.addLayout(form)
-        
-        # Buttons
-        btn_layout = QHBoxLayout()
+
+        self.chk_wake_word = QCheckBox()
+        self.chk_wake_word.setChecked(bool(self.settings.get("wake_word_enabled", True)))
+        form.addRow("Listen for “AURA”:", self.chk_wake_word)
+
+        self.txt_ack = QLineEdit(str(self.settings.get("wake_ack", "Yes?")))
+        self.txt_ack.setPlaceholderText("What AURA says after the wake word (blank for nothing)")
+        form.addRow("Acknowledgement:", self.txt_ack)
+
+        self.cmb_stt = QComboBox()
+        for label, value in (("Automatic (Whisper → Vosk → Google)", "auto"), ("Whisper (offline)", "whisper"),
+                             ("Vosk (offline, lighter)", "vosk"), ("Google (online)", "google")):
+            self.cmb_stt.addItem(label, value)
+        self._select(self.cmb_stt, self.settings.get("stt_engine", "auto"))
+        form.addRow("Speech recognition:", self.cmb_stt)
+
+        self.cmb_voice = QComboBox()
+        self.cmb_voice.addItem("Default Windows voice", "default")
+        for name in self._voice_names():
+            self.cmb_voice.addItem(name, name.lower())
+        self._select(self.cmb_voice, str(self.settings.get("tts_voice", "default")).lower(), contains=True)
+        form.addRow("AURA's voice:", self.cmb_voice)
+
+        self.spn_rate = QSpinBox()
+        self.spn_rate.setRange(-10, 10)
+        self.spn_rate.setValue(int(self.settings.get("tts_rate", 0) or 0))
+        form.addRow("Speaking rate:", self.spn_rate)
+        layout.addWidget(voice)
+
+        # ---- Behaviour --------------------------------------------------
+        behaviour = QGroupBox("Behaviour")
+        form = QFormLayout(behaviour)
+        self.chk_confirm = QCheckBox("Ask before closing apps, creating files, running git")
+        self.chk_confirm.setChecked(bool(self.settings.get("confirm_dangerous_actions", True)))
+        form.addRow("Confirmations:", self.chk_confirm)
+        self.chk_greeting = QCheckBox("Say hello when AURA starts")
+        self.chk_greeting.setChecked(bool(self.settings.get("startup_greeting", True)))
+        form.addRow("Greeting:", self.chk_greeting)
+        self.chk_llm = QCheckBox("Use the local model (Ollama) for phrasings the parser can't place")
+        self.chk_llm.setChecked(bool(self.settings.get("llm_intent_enabled", True)))
+        form.addRow("Understanding:", self.chk_llm)
+        self.txt_model = QLineEdit(str(self.settings.get("ollama_model", "gemma3")))
+        form.addRow("Ollama model:", self.txt_model)
+        layout.addWidget(behaviour)
+
+        # ---- Windows ----------------------------------------------------
+        windows = QGroupBox("Windows")
+        form = QFormLayout(windows)
+        self.chk_startup = QCheckBox("Start AURA when Windows starts")
+        self.chk_startup.setChecked(startup.is_registered())
+        form.addRow("Startup:", self.chk_startup)
+        self.chk_debug = QCheckBox("Verbose log (for reporting problems)")
+        self.chk_debug.setChecked(bool(self.settings.get("debug_mode", False)))
+        form.addRow("Debug:", self.chk_debug)
+        layout.addWidget(windows)
+
+        # ---- Buttons ----------------------------------------------------
+        buttons = QHBoxLayout()
         btn_save = QPushButton("Save")
         btn_save.clicked.connect(self._save)
         btn_cancel = QPushButton("Cancel")
         btn_cancel.clicked.connect(self.hide)
-        
-        btn_layout.addStretch()
-        btn_layout.addWidget(btn_save)
-        btn_layout.addWidget(btn_cancel)
-        
+        buttons.addStretch()
+        buttons.addWidget(btn_save)
+        buttons.addWidget(btn_cancel)
         layout.addStretch()
-        layout.addLayout(btn_layout)
+        layout.addLayout(buttons)
+
+    @staticmethod
+    def _voice_names() -> list[str]:
+        try:
+            from aura.voice.text_to_speech import SapiSynthesizer
+
+            return SapiSynthesizer().voice_names
+        except Exception:
+            return []
+
+    @staticmethod
+    def _select(combo: QComboBox, value: str, *, contains: bool = False) -> None:
+        for index in range(combo.count()):
+            data = str(combo.itemData(index))
+            if data == value or (contains and value != "default" and value in data):
+                combo.setCurrentIndex(index)
+                return
+
+    # ------------------------------------------------------------------ #
+    # Save                                                                 #
+    # ------------------------------------------------------------------ #
 
     def _save(self) -> None:
-        self.settings.set("wake_word_enabled", self.chk_wake_word.isChecked())
-        self.settings.set("confirm_dangerous_actions", self.chk_confirm.isChecked())
-        
-        if self.cmb_mic.currentIndex() >= 0:
-            mic_idx = self.cmb_mic.currentData()
-            if mic_idx != self.settings.get("microphone_index"):
-                self.settings.set("microphone_index", mic_idx)
-                if self.listener is not None:
-                    self.listener.restart_audio()
+        s = self.settings
+        mic_index = self.cmb_mic.currentData()
+        mic_changed = mic_index is not None and mic_index != s.get("microphone_index")
+        if mic_index is not None:
+            s.set("microphone_index", mic_index)
+        s.set("wake_word_enabled", self.chk_wake_word.isChecked())
+        s.set("wake_ack", self.txt_ack.text().strip())
+        s.set("stt_engine", self.cmb_stt.currentData())
+        s.set("tts_voice", self.cmb_voice.currentData())
+        s.set("tts_rate", self.spn_rate.value())
+        s.set("confirm_dangerous_actions", self.chk_confirm.isChecked())
+        s.set("startup_greeting", self.chk_greeting.isChecked())
+        s.set("llm_intent_enabled", self.chk_llm.isChecked())
+        s.set("ollama_model", self.txt_model.text().strip() or "gemma3")
+        s.set("debug_mode", self.chk_debug.isChecked())
 
+        if self.chk_startup.isChecked() != startup.is_registered():
+            startup.register_startup() if self.chk_startup.isChecked() else startup.unregister_startup()
+
+        if mic_changed and self.listener is not None:
+            self.listener.restart_audio()
         self.hide()

@@ -21,3 +21,8 @@ desktop.ini
 # Secrets and local data (AURA stores runtime data in ~/.aura, never here)
 .env
 *.log
+
+# Build output
+build/
+dist/
+installer/Output/

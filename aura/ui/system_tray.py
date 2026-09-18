@@ -3,6 +3,7 @@ from __future__ import annotations
 from PySide6.QtGui import QAction, QIcon, QPainter, QColor, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon, QApplication
 
+from aura.config.paths import asset_path
 from aura.config.settings import get_settings
 
 
@@ -43,7 +44,10 @@ class SystemTray(QSystemTrayIcon):
             self.toggle_action.setText("Show Avatar")
 
     def _create_icon(self) -> QIcon:
-        """Create a simple programmatic tray icon (a purple orb)."""
+        """The bundled icon, or a programmatic purple orb if it is missing."""
+        icon_file = asset_path("aura.ico")
+        if icon_file.exists():
+            return QIcon(str(icon_file))
         pixmap = QPixmap(32, 32)
         pixmap.fill(QColor(0, 0, 0, 0))  # Transparent
         painter = QPainter(pixmap)

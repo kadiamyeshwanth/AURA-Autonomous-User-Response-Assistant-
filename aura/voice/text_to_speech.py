@@ -48,7 +48,7 @@ class SapiSynthesizer:
         import comtypes.client
 
         comtypes.CoInitialize()
-        voice = comtypes.client.CreateObject("SAPI.SpVoice")
+        voice = comtypes.client.CreateObject("SAPI.SpVoice", dynamic=True)  # no generated wrappers: works when frozen
         if self._voice_hint and self._voice_hint != "default":
             for token in voice.GetVoices():
                 if self._voice_hint in token.GetDescription().lower():
@@ -70,7 +70,7 @@ class SapiSynthesizer:
         import comtypes.client
 
         voice = self._ensure_voice()
-        stream = comtypes.client.CreateObject("SAPI.SpFileStream")
+        stream = comtypes.client.CreateObject("SAPI.SpFileStream", dynamic=True)
         stream.Format.Type = self._SAFT_22K_16BIT_MONO
         fd, path = tempfile.mkstemp(suffix=".wav", prefix="aura-tts-")
         os.close(fd)

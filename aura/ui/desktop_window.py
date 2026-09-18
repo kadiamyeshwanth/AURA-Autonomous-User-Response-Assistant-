@@ -3,13 +3,14 @@ from __future__ import annotations
 import logging
 import threading
 from PySide6.QtCore import Qt, QPoint, QTimer, Signal, QEvent
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QColor, QFont, QIcon
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel,
     QGraphicsDropShadowEffect, QLineEdit, QPushButton
 )
 
 from aura.avatar.character import AvatarCharacter
+from aura.config.paths import asset_path
 from aura.config.settings import get_settings
 from aura.core.assistant import Assistant
 from aura.core.models import AssistantState
@@ -51,6 +52,9 @@ class DesktopWindow(QWidget):
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setWindowTitle("AURA")
+        if asset_path("aura.ico").exists():
+            self.setWindowIcon(QIcon(str(asset_path("aura.ico"))))
 
         # UI State
         self._drag_pos = QPoint()
