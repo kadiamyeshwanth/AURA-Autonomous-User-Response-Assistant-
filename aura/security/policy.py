@@ -25,7 +25,7 @@ _SAFE = frozenset({
     "VOLUME_UP", "VOLUME_DOWN", "MUTE", "UNMUTE", "SET_VOLUME",
     "MEDIA_PLAY", "MEDIA_PAUSE", "MEDIA_NEXT", "MEDIA_PREV",
     "REMEMBER", "RECALL", "RECALL_ALL", "FORGET", "FORGET_ALL",
-    "FIND_FILE", "GIT_STATUS", "RUN_TESTS", "START_DEV_SERVER",
+    "FIND_FILE", "GIT_STATUS", "RUN_TESTS", "START_DEV_SERVER", "OPEN_PROJECT",
     "SET_TIMER", "SET_REMINDER", "START_FOCUS",
     "ADD_TASK", "LIST_TASKS",
     "LOCK_PC",
@@ -34,13 +34,14 @@ _SAFE = frozenset({
 # Intents that ask the user before proceeding
 _CONFIRM = frozenset({
     "CLOSE_APPLICATION", "CREATE_FOLDER", "CREATE_FILE", "RENAME_FILE", "DELETE_FILE", "MOVE_FILE", "SIGN_OUT", "GIT_COMMAND", "CLEAR_TASKS",
-    "OPEN_DISCOVERED_APPLICATION",
+    "OPEN_DISCOVERED_APPLICATION", "GIT_BRANCH", "GIT_CHECKOUT", "GIT_COMMIT", "GIT_PUSH", "GIT_PULL",
 })
 
 # These may never bypass confirmation: the setting only relaxes reversible
 # convenience actions such as creating an empty item or closing an app.
 # Launching an executable that is not on the allow-list is never "convenience".
-_ALWAYS_CONFIRM = frozenset({"DELETE_FILE", "MOVE_FILE", "RENAME_FILE", "SIGN_OUT", "OPEN_DISCOVERED_APPLICATION"})
+_ALWAYS_CONFIRM = frozenset({"DELETE_FILE", "MOVE_FILE", "RENAME_FILE", "SIGN_OUT", "OPEN_DISCOVERED_APPLICATION",
+                             "GIT_COMMIT", "GIT_PUSH"})
 
 # Intents that are always high-risk
 _HIGH_RISK = frozenset({
@@ -82,7 +83,12 @@ class SecurityPolicy:
             "CLOSE_APPLICATION": f"Close {intent.application or 'that application'}? Unsaved work will be prompted for, not lost.",
             "CREATE_FOLDER": f"Create a folder called '{intent.query or 'New Folder'}'{' inside ' + intent.destination if intent.destination else ''}?",
             "CREATE_FILE": f"Create a file called '{intent.query or 'new_file.txt'}'{' inside ' + intent.destination if intent.destination else ''}?",
-            "GIT_COMMAND": f"Run 'git {intent.query}' in the current project?",
+            "GIT_COMMAND": f"Run 'git {intent.query}' in {intent.value or 'the current project'}?",
+            "GIT_BRANCH": f"Create a branch called '{intent.query}' in {intent.value or 'the current project'}?",
+            "GIT_CHECKOUT": f"Switch to the branch '{intent.query}' in {intent.value or 'the current project'}?",
+            "GIT_COMMIT": f"Stage everything in {intent.value or 'the current project'} and commit with the message '{intent.query}'?",
+            "GIT_PUSH": f"Push {intent.value or 'the current project'} to its remote?",
+            "GIT_PULL": f"Pull the latest changes into {intent.value or 'the current project'}?",
             "CLEAR_TASKS": "That will clear your whole task list. Are you sure?",
             "OPEN_DISCOVERED_APPLICATION": (
                 f"'{intent.application}' isn't an app I know. I found {intent.value} on your computer. "

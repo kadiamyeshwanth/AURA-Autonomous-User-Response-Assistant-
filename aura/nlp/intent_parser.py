@@ -498,8 +498,35 @@ class IntentParser:
     # ---- 13. developer ------------------------------------------------------------
 
     def _match_developer(self, t: str) -> Intent | None:
+        # Projects: "open my BTP project", "work on aura", "open a terminal in my BTP project"
+        m = self._s(r"^(?:open|launch|start)(?: up)?(?: a| the)? terminal (?:in|at|for|inside) (?:my |the )?(.+?)(?: project)?$", t)
+        if m:
+            return Intent("OPEN_PROJECT", query=self._strip(m.group(1)), value="terminal")
+        m = self._s(rf"^(?:{self._OPEN_VERBS}|work on|switch to|go to)(?: up)?(?: my| the)? (.+?) project$", t)
+        if m and self._strip(m.group(1)) and m.group(1).strip().lower() not in {"my", "the", "a", "current", "this"}:
+            return Intent("OPEN_PROJECT", query=self._strip(m.group(1)))
+        m = self._s(rf"^(?:{self._OPEN_VERBS}|work on) project (.+)$|^work on (?:my |the )?(.+)$", t)
+        if m:
+            return Intent("OPEN_PROJECT", query=self._strip(m.group(1) or m.group(2)))
+
+        # Git workflow (writes are confirmed by the policy)
         if self._s(r"\b(?:check )?git status\b|\bgit state\b", t):
             return Intent("GIT_STATUS")
+        if self._s(r"^(?:what|which) branch am i on$|^(?:what(?:'s| is) the )?current branch$|^git branch --show-current$", t):
+            return Intent("GIT_COMMAND", query="branch --show-current")
+        m = self._s(r"^(?:create|make|start|new)(?: a)?(?: new)?(?: git)? branch(?: called| named)? (.+)$|^git (?:checkout|switch) -[bc] (\S+)$", t)
+        if m:
+            return Intent("GIT_BRANCH", query=self._strip(m.group(1) or m.group(2)))
+        m = self._s(r"^(?:switch|change|go|move) to (?:the )?(.+?) branch$|^checkout (?:the )?(?:branch )?(.+?)(?: branch)?$|^git (?:checkout|switch) (\S+)$", t)
+        if m:
+            return Intent("GIT_CHECKOUT", query=self._strip(m.group(1) or m.group(2) or m.group(3)))
+        m = self._s(r"^commit(?: everything| all| my changes| the changes| changes| this)?(?: with(?: the)? message| with message| saying| with|:)?(?: [\"'](.+?)[\"']| (.+))?$|^git commit -m [\"']?(.+?)[\"']?$", t)
+        if m:
+            return Intent("GIT_COMMIT", query=self._strip(m.group(1) or m.group(2) or m.group(3)))
+        if self._s(r"^push(?: my| the)?(?: changes| code| commits| it)?(?: to (?:github|origin|remote|the remote))?$|^git push(?: -u)?(?: origin \S+)?$", t):
+            return Intent("GIT_PUSH")
+        if self._s(r"^pull(?: the)?(?: latest)?(?: changes)?(?: from (?:github|origin|remote|the remote))?$|^git pull$", t):
+            return Intent("GIT_PULL")
         m = self._s(r"\bgit\s+(\S.*)$", t)
         if m:
             return Intent("GIT_COMMAND", query=self._strip(m.group(1)))

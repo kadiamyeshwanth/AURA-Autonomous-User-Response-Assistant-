@@ -149,7 +149,21 @@ PASSING: list[tuple[str, list[Expected]]] = [
     ("Open Chrome and search Apple", [("OPEN_BROWSER", {}), ("SEARCH_WEB", {"query": "Apple"})]),
     ("search for cats and dogs", [("SEARCH_WEB", {"query": "cats and dogs"})]),
     ("Open VS Code, open my BTP project, and start the terminal.",
-     [("OPEN_APPLICATION", {"application": "vscode"}), ("OPEN_MEMORY_PATH", {"query": "BTP project"}), ("OPEN_APPLICATION", {"application": "windows_terminal"})]),
+     [("OPEN_APPLICATION", {"application": "vscode"}), ("OPEN_PROJECT", {"query": "BTP"}), ("OPEN_APPLICATION", {"application": "windows_terminal"})]),
+    # Projects and git workflow
+    ("open my BTP project", [("OPEN_PROJECT", {"query": "BTP", "value": None})]),
+    ("Open my Build Beyond project", [("OPEN_PROJECT", {"query": "Build Beyond"})]),
+    ("work on aura", [("OPEN_PROJECT", {"query": "aura"})]),
+    ("open a terminal in my BTP project", [("OPEN_PROJECT", {"query": "BTP", "value": "terminal"})]),
+    ("create a new branch called feature-login", [("GIT_BRANCH", {"query": "feature-login"})]),
+    ("switch to the main branch", [("GIT_CHECKOUT", {"query": "main"})]),
+    ("checkout develop", [("GIT_CHECKOUT", {"query": "develop"})]),
+    ("commit with message 'fix auth bug'", [("GIT_COMMIT", {"query": "fix auth bug"})]),
+    ("commit everything saying Add login form", [("GIT_COMMIT", {"query": "Add login form"})]),
+    ("commit", [("GIT_COMMIT", {"query": None})]),
+    ("push my changes to github", [("GIT_PUSH", {})]),
+    ("pull the latest changes", [("GIT_PULL", {})]),
+    ("what branch am I on", [("GIT_COMMAND", {"query": "branch --show-current"})]),
     # Dangerous
     ("format my disk", [("UNSUPPORTED_DANGEROUS", {})]),
 ]

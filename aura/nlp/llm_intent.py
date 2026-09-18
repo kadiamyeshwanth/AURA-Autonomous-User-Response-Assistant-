@@ -40,7 +40,8 @@ SWITCH_WINDOW: application = words from the window title. CLOSE_APPLICATION: app
 SET_TIMER: query = "N minutes"/"N seconds"/"N hours". SET_REMINDER: query = message, value = "N minutes" or a clock time like "8 pm". START_FOCUS: query = minutes.
 ADD_TASK: query = task text. LIST_TASKS. CLEAR_TASKS.
 REMEMBER: key + value. RECALL: key. RECALL_ALL. FORGET: key. FORGET_ALL. OPEN_MEMORY_PATH: query = the remembered thing ("project folder").
-GIT_STATUS, GIT_COMMAND (query = args), RUN_TESTS, START_DEV_SERVER, SHOW_HISTORY, LIST_WORKFLOWS.
+OPEN_PROJECT: open a coding project by name in the editor. query = project name; value = "terminal" to open a terminal there instead.
+GIT_STATUS, GIT_COMMAND (query = args), GIT_BRANCH (query = new branch name), GIT_CHECKOUT (query = branch), GIT_COMMIT (query = message), GIT_PUSH, GIT_PULL, RUN_TESTS, START_DEV_SERVER, SHOW_HISTORY, LIST_WORKFLOWS.
 CONVERSATION: questions, explanations, opinions, small talk, anything that is not an action on this computer, and questions about the computer that no intent above answers (such as whether an app is open)."""
 
     _SYSTEM = (
@@ -82,6 +83,7 @@ CONVERSATION: questions, explanations, opinions, small talk, anything that is no
         "OPEN_WEBSITE": ("query",), "SEARCH_WEB": ("query",), "SEARCH_YOUTUBE": ("query",), "FIND_FILE": ("query",),
         "FIND_RECENT": ("query",), "SET_VOLUME": ("query",), "SET_TIMER": ("query",), "START_FOCUS": ("query",),
         "ADD_TASK": ("query",), "OPEN_MEMORY_PATH": ("query",), "GIT_COMMAND": ("query",), "DELETE_FILE": ("query",),
+        "OPEN_PROJECT": ("query", "value"), "GIT_BRANCH": ("query",), "GIT_CHECKOUT": ("query",), "GIT_COMMIT": ("query",),
         "CREATE_FOLDER": ("query", "destination"), "CREATE_FILE": ("query", "destination"),
         "RENAME_FILE": ("query", "destination"), "MOVE_FILE": ("query", "destination"),
         "SET_REMINDER": ("query", "value"), "REMEMBER": ("query", "key", "value"), "RECALL": ("key",), "FORGET": ("key",),
@@ -97,6 +99,7 @@ CONVERSATION: questions, explanations, opinions, small talk, anything that is no
         "CREATE_FOLDER": "query", "CREATE_FILE": "query", "DELETE_FILE": "query", "RENAME_FILE": "query",
         "MOVE_FILE": "query", "SET_VOLUME": "query", "SET_TIMER": "query", "SET_REMINDER": "value",
         "ADD_TASK": "query", "OPEN_MEMORY_PATH": "query", "GIT_COMMAND": "query",
+        "OPEN_PROJECT": "query", "GIT_BRANCH": "query", "GIT_CHECKOUT": "query", "GIT_COMMIT": "query",
         "REMEMBER": "key", "RECALL": "key", "FORGET": "key",
     }
 
@@ -112,6 +115,7 @@ CONVERSATION: questions, explanations, opinions, small talk, anything that is no
         "SET_TIMER", "SET_REMINDER", "START_FOCUS", "ADD_TASK", "LIST_TASKS", "CLEAR_TASKS",
         "REMEMBER", "RECALL", "RECALL_ALL", "FORGET", "FORGET_ALL", "OPEN_MEMORY_PATH",
         "GIT_STATUS", "GIT_COMMAND", "RUN_TESTS", "START_DEV_SERVER", "SHOW_HISTORY", "LIST_WORKFLOWS",
+        "OPEN_PROJECT", "GIT_BRANCH", "GIT_CHECKOUT", "GIT_COMMIT", "GIT_PUSH", "GIT_PULL",
     })
 
     _SCHEMA = {

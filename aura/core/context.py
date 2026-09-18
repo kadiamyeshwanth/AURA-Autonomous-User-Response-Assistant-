@@ -18,6 +18,7 @@ class ConversationContext:
 
     last_path: Path | None = None
     last_memory_key: str | None = None
+    last_project: Path | None = None  # where git commands and "run the tests" apply
 
     @staticmethod
     def is_placeholder(text: str | None) -> bool:

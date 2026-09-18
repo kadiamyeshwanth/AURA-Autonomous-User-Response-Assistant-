@@ -11,6 +11,7 @@ _PLAIN = {
     "OPEN_SETTINGS": "open Windows Settings", "CLEAR_TASKS": "clear your task list",
     "FORGET_ALL": "forget everything I remember", "GIT_STATUS": "check git status",
     "RUN_TESTS": "open a terminal for your tests", "START_DEV_SERVER": "open a terminal for your dev server",
+    "GIT_PUSH": "push your commits to the remote", "GIT_PULL": "pull the latest changes",
 }
 
 
@@ -72,5 +73,13 @@ def describe_intent(intent: Intent, app_display: dict[str, str] | None = None) -
             return f"forget '{intent.key}'"
         case "GIT_COMMAND":
             return f"run git {query}"
+        case "OPEN_PROJECT":
+            return f"open your {query} project" + (" in a terminal" if intent.value == "terminal" else "")
+        case "GIT_BRANCH":
+            return f"create a branch called {query}"
+        case "GIT_CHECKOUT":
+            return f"switch to the branch {query}"
+        case "GIT_COMMIT":
+            return f"commit everything with the message '{query}'"
         case _:
             return _PLAIN.get(intent.name, intent.name.lower().replace("_", " "))

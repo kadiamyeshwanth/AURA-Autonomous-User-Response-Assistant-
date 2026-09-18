@@ -31,6 +31,8 @@ class DeveloperAction:
     }
     _GIT_COUNT_FLAG = re.compile(r"^-(n)?\d{1,3}$")          # -5, -n10
     _GIT_POSITIONAL = re.compile(r"^[A-Za-z0-9._/@{}~^\-]{1,128}$")  # refs, paths, remotes
+    # A branch name AURA will create or switch to: no leading dash, no "..", no spaces.
+    _BRANCH = re.compile(r"^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$")
 
     def __init__(self, *, dry_run: bool = False) -> None:
         self._dry_run = dry_run
@@ -105,6 +107,99 @@ class DeveloperAction:
             if not cls._GIT_POSITIONAL.match(arg):
                 return f"'{arg}' doesn't look like a branch, path or remote name I can pass safely."
         return None
+
+    # ------------------------------------------------------------------ #
+    # Write operations (only reached after the user confirmed)             #
+    # ------------------------------------------------------------------ #
+
+    @classmethod
+    def valid_branch(cls, name: str | None) -> bool:
+        return bool(name) and bool(cls._BRANCH.match(name))
+
+    @staticmethod
+    def is_repository(path: Path | None) -> bool:
+        return bool(path) and (Path(path) / ".git").exists()
+
+    def _git(self, args: list[str], cwd: Path, timeout: float = 30) -> tuple[int, str]:
+        result = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, timeout=timeout)
+        return result.returncode, (result.stdout or result.stderr).strip()
+
+    def current_branch(self, cwd: Path) -> str | None:
+        try:
+            code, out = self._git(["branch", "--show-current"], cwd, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return out or None if code == 0 else None
+
+    def create_branch(self, name: str, cwd: Path) -> ExecutionResult:
+        if not self.valid_branch(name):
+            return ExecutionResult(False, f"'{name}' isn't a valid branch name.")
+        if self._dry_run:
+            return ExecutionResult(True, f"I would create and switch to the branch '{name}' in {cwd.name}.")
+        try:
+            code, out = self._git(["switch", "-c", name], cwd)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return ExecutionResult(False, f"Creating the branch failed: {exc}")
+        if code != 0:
+            return ExecutionResult(False, f"Git wouldn't create the branch: {out[:200]}")
+        return ExecutionResult(True, f"Created and switched to '{name}' in {cwd.name}.")
+
+    def checkout(self, name: str, cwd: Path) -> ExecutionResult:
+        if not self.valid_branch(name):
+            return ExecutionResult(False, f"'{name}' isn't a valid branch name.")
+        if self._dry_run:
+            return ExecutionResult(True, f"I would switch to the branch '{name}' in {cwd.name}.")
+        try:
+            code, out = self._git(["switch", name], cwd)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return ExecutionResult(False, f"Switching branches failed: {exc}")
+        if code != 0:
+            return ExecutionResult(False, f"Git wouldn't switch: {out[:200]}")
+        return ExecutionResult(True, f"Switched to '{name}'.")
+
+    def commit_all(self, message: str, cwd: Path) -> ExecutionResult:
+        message = (message or "").strip()
+        if not message:
+            return ExecutionResult(False, "Say: commit with message [your message].")
+        if self._dry_run:
+            return ExecutionResult(True, f"I would stage everything in {cwd.name} and commit with the message '{message}'.")
+        try:
+            code, out = self._git(["add", "-A"], cwd)
+            if code != 0:
+                return ExecutionResult(False, f"Staging failed: {out[:200]}")
+            code, out = self._git(["commit", "-m", message], cwd)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return ExecutionResult(False, f"Commit failed: {exc}")
+        if code != 0:
+            if "nothing to commit" in out:
+                return ExecutionResult(False, "There's nothing to commit.")
+            return ExecutionResult(False, f"Git wouldn't commit: {out[:200]}")
+        return ExecutionResult(True, f"Committed '{message}' in {cwd.name}.")
+
+    def push(self, cwd: Path) -> ExecutionResult:
+        branch = self.current_branch(cwd)
+        if not branch:
+            return ExecutionResult(False, "I couldn't tell which branch you're on.")
+        if self._dry_run:
+            return ExecutionResult(True, f"I would push '{branch}' from {cwd.name} to its remote.")
+        try:
+            code, out = self._git(["push", "-u", "origin", branch], cwd, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return ExecutionResult(False, f"Push failed: {exc}")
+        if code != 0:
+            return ExecutionResult(False, f"Git wouldn't push: {out[:200]}")
+        return ExecutionResult(True, f"Pushed '{branch}'.")
+
+    def pull(self, cwd: Path) -> ExecutionResult:
+        if self._dry_run:
+            return ExecutionResult(True, f"I would pull the latest changes into {cwd.name}.")
+        try:
+            code, out = self._git(["pull", "--ff-only"], cwd, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return ExecutionResult(False, f"Pull failed: {exc}")
+        if code != 0:
+            return ExecutionResult(False, f"Git wouldn't pull (a fast-forward wasn't possible): {out[:200]}")
+        return ExecutionResult(True, "Already up to date." if "Already up to date" in out else "Pulled the latest changes.")
 
     def open_terminal(self, path: str | None = None) -> ExecutionResult:
         """Open Windows Terminal or PowerShell at an optional path."""

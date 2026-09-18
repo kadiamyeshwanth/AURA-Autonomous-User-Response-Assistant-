@@ -13,6 +13,7 @@ from aura.actions.files import FileAction
 from aura.actions.folders import FolderAction
 from aura.actions.media import MediaAction
 from aura.actions.productivity import ProductivityAction
+from aura.actions.projects import ProjectAction
 from aura.actions.results import ExecutionResult
 from aura.actions.system import SystemAction
 from aura.actions.window_manager import WindowManager
@@ -65,11 +66,15 @@ class Assistant:
         self._developer = DeveloperAction(dry_run=dry_run)
         self._desktop = DesktopAction(dry_run=dry_run)
         self._productivity = ProductivityAction()
+        self._projects = ProjectAction(dry_run=dry_run)
 
         # Memory
         self.short_term = ShortTermMemory(maxlen=10)
         self.long_term = LongTermMemory()
         self.context = ConversationContext()
+        remembered_project = self.long_term.recall("current project")
+        if remembered_project and Path(remembered_project).is_dir():
+            self.context.last_project = Path(remembered_project)
 
         # Local model: shared by the intent fallback and conversation
         self._ollama = OllamaClient()
@@ -263,6 +268,13 @@ class Assistant:
             return resolved
         intent = resolved
 
+        # --- Git intents carry the repository name so confirmations can say where.
+        if intent.name in self._GIT_INTENTS and intent.value is None:
+            repo = self._repository()
+            if repo is not None:
+                intent = Intent(intent.name, application=intent.application, query=intent.query,
+                                key=intent.key, value=repo.name, destination=intent.destination)
+
         # --- Preflight: refuse outright before asking for confirmation, so the
         # user never approves something that would be rejected anyway.
         refusal = self._preflight(intent)
@@ -314,7 +326,24 @@ class Assistant:
             self.context.last_path = Path(result.path)
         return result
 
+    _GIT_INTENTS = frozenset({"GIT_STATUS", "GIT_COMMAND", "GIT_BRANCH", "GIT_CHECKOUT", "GIT_COMMIT", "GIT_PUSH", "GIT_PULL", "RUN_TESTS"})
+
+    def _repository(self) -> Path | None:
+        """The repository git commands apply to: the current project, else the working directory."""
+        for candidate in (self.context.last_project, Path.cwd()):
+            if candidate and DeveloperAction.is_repository(candidate):
+                return Path(candidate)
+        return None
+
     def _preflight(self, intent: Intent) -> str | None:
+        if intent.name in self._GIT_INTENTS and intent.name != "RUN_TESTS" and self._repository() is None:
+            return "I don't know which project you mean. Say 'open my [name] project' first."
+        if intent.name == "GIT_BRANCH" and not DeveloperAction.valid_branch(intent.query):
+            return f"'{intent.query}' isn't a valid branch name. Use letters, numbers, dots, dashes or slashes."
+        if intent.name == "GIT_CHECKOUT" and not DeveloperAction.valid_branch(intent.query):
+            return f"'{intent.query}' isn't a valid branch name."
+        if intent.name == "GIT_COMMIT" and not (intent.query or "").strip():
+            return "What should the commit message be? Say: commit with message [your message]."
         if intent.name in {"CREATE_FOLDER", "CREATE_FILE"} and intent.destination:
             if self._files.resolve_location(intent.destination, self.long_term.recall(intent.destination)) is None:
                 return f"I couldn't find a folder called '{intent.destination}' to put that in."
@@ -522,15 +551,30 @@ class Assistant:
                 return found
             return ExecutionResult(False, f"I don't remember a path for '{query}' and couldn't find a matching file. You can say: remember that my {query} is [path].")
 
+        # ---- Projects ----
+        if n == "OPEN_PROJECT":
+            return self._open_project(query, terminal=intent.value == "terminal")
+
         # ---- Developer ----
+        repo = self._repository()
         if n == "GIT_STATUS":
-            return self._developer.git_status()
+            return self._developer.git_status(str(repo) if repo else None)
         if n == "GIT_COMMAND":
-            return self._developer.git_command(query)
+            return self._developer.git_command(query, str(repo) if repo else None)
+        if n == "GIT_BRANCH":
+            return self._developer.create_branch(query, repo)  # type: ignore[arg-type]
+        if n == "GIT_CHECKOUT":
+            return self._developer.checkout(query, repo)  # type: ignore[arg-type]
+        if n == "GIT_COMMIT":
+            return self._developer.commit_all(query, repo)  # type: ignore[arg-type]
+        if n == "GIT_PUSH":
+            return self._developer.push(repo)  # type: ignore[arg-type]
+        if n == "GIT_PULL":
+            return self._developer.pull(repo)  # type: ignore[arg-type]
         if n == "RUN_TESTS":
-            return self._developer.run_tests()
+            return self._developer.run_tests(str(self.context.last_project) if self.context.last_project else None)
         if n == "START_DEV_SERVER":
-            return self._developer.open_terminal()
+            return self._developer.open_terminal(str(self.context.last_project) if self.context.last_project else None)
 
         # ---- Productivity ----
         if n == "SET_TIMER":
@@ -550,6 +594,29 @@ class Assistant:
 
         # Fallback
         return ExecutionResult(False, f"I don't know how to handle '{n}' yet.")
+
+    def _open_project(self, name: str, *, terminal: bool = False) -> ExecutionResult:
+        """Resolve a project by name (memory first, then the project roots) and open it."""
+        path_text = self._recall_path(f"{name} project") or self._recall_path(name)
+        path = Path(path_text).expanduser() if path_text else None
+        if path is None or not path.is_dir():
+            roots = [Path(r).expanduser() for r in self._settings.get("project_roots", []) or []]
+            remembered_root = self.long_term.recall("projects folder")
+            if remembered_root:
+                roots.append(Path(remembered_root).expanduser())
+            roots += self._projects.default_roots()
+            path = self._projects.find(name, [r for r in roots if r.is_dir()])
+            if path is None:
+                return ExecutionResult(
+                    False,
+                    f"I couldn't find a project called '{name}'. Say: remember that my {name} project is [path].",
+                )
+            self.long_term.remember(f"{name} project", str(path))
+        self.context.last_project = path
+        self.long_term.remember("current project", str(path))
+        if terminal:
+            return self._developer.open_terminal(str(path))
+        return self._projects.open(path, name)
 
     def _recall_path(self, query: str) -> str | None:
         """Look a phrase up in long-term memory, tolerating "folder"/"project" suffixes."""
