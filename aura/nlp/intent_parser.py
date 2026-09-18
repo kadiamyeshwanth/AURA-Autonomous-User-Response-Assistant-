@@ -256,6 +256,10 @@ class IntentParser:
             return Intent("LIST_WORKFLOWS")
         if self._s(r"^(?:give me |read me |run |start |do )?(?:my |the )?(?:daily |morning )?briefing(?: please)?$|^brief me$|\bwhat(?:'s| is) my day (?:like|looking like)\b|\bhow(?:'s| is) my day looking\b|\bwhat do i have (?:on )?today\b", t):
             return Intent("DAILY_BRIEFING")
+        if self._s(r"^(?:enter|enable|turn on|start|activate|go into|switch to) safe mode$|^safe mode on$", t):
+            return Intent("SAFE_MODE_ON")
+        if self._s(r"^(?:exit|leave|disable|turn off|stop|deactivate|end) safe mode$|^safe mode off$", t):
+            return Intent("SAFE_MODE_OFF")
         screen = self._match_screen(t)
         if screen is not None:
             return screen
@@ -495,7 +499,14 @@ class IntentParser:
             location = self._s(r"\b(?:inside|in|under|within|on|into)\s+(?:my |the )?(.+?)(?:\s+(?:folder|directory))?$", t)
             if name is None:
                 name = self._s(r"(?:folder|directory)\s+(?!called|named|inside|in|under|within|on|into)[\"']?(.+?)[\"']?(?=\s+(?:inside|in|under|within|on|into)\b|$)", t)
-            return Intent("CREATE_FOLDER", query=self._strip(name.group(1)) if name else None,
+            if name is None:  # "make a Reports folder"
+                name = self._s(r"^(?:create|make|add|new)\s+(?:a |an |new |a new )?(.+?)\s+(?:folder|directory)\b", t)
+                if name and name.group(1).strip().lower() in {"new", "a", "an", "the"}:
+                    name = None
+            folder_name = self._strip(name.group(1)) if name else None
+            if folder_name and folder_name.lower().startswith(("for ", "named ", "called ")):
+                folder_name = folder_name.split(" ", 1)[1]
+            return Intent("CREATE_FOLDER", query=folder_name,
                           destination=self._strip(location.group(1)) if location else None)
 
         if self._s(r"^(?:create|make|add|new)\b.{0,12}\b(?:text file|file|document|note)\b", t):

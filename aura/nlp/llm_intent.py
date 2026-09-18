@@ -189,14 +189,21 @@ CONVERSATION: questions, explanations, opinions, small talk, anything that is no
             logger.warning("LLM intent reply was not JSON: %r", raw[:200])
             return None
 
+        intent = self.intent_from_reply(data, min_confidence=self._min_confidence)
+        logger.info("LLM intent for %r: %s", text, intent.name if intent else data.get("intent"))
+        return intent
+
+    @classmethod
+    def intent_from_reply(cls, data: dict, *, min_confidence: float = 0.6) -> Intent | None:
+        """Validate one model reply (a dict with intent/slots/confidence) into an Intent, or None."""
         name = str(data.get("intent", "")).upper()
         try:
             confidence = float(data.get("confidence", 0))
         except (TypeError, ValueError):
             confidence = 0.0
-        logger.info("LLM intent for %r: %s (%.2f)", text, name, confidence)
-        if name not in self._ALLOWED or confidence < self._min_confidence:
+        if name not in cls._ALLOWED or confidence < min_confidence:
             return None
+        self = cls  # the helpers below are class-level tables
 
         def slot(field: str) -> str | None:
             value = data.get(field)

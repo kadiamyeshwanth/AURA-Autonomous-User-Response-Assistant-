@@ -21,7 +21,7 @@ _SAFE = frozenset({
     "READ_CLIPBOARD", "CHECK_NETWORK", "CHECK_IP", "TOP_PROCESSES", "SWITCH_WINDOW",
     "SHOW_HISTORY",
     "LIST_WORKFLOWS", "CHECK_WEATHER", "DAILY_BRIEFING", "PLUGIN", "DESCRIBE_SCREEN",
-    "CALENDAR_DAY", "CALENDAR_NEXT", "GITHUB_MINE", "GITHUB_REPO",
+    "CALENDAR_DAY", "CALENDAR_NEXT", "GITHUB_MINE", "GITHUB_REPO", "SAFE_MODE_ON", "SAFE_MODE_OFF",
     "TAKE_SCREENSHOT",
     "VOLUME_UP", "VOLUME_DOWN", "MUTE", "UNMUTE", "SET_VOLUME",
     "MEDIA_PLAY", "MEDIA_PAUSE", "MEDIA_NEXT", "MEDIA_PREV",
@@ -53,6 +53,10 @@ _HIGH_RISK = frozenset({
 
 class SecurityPolicy:
     """Central policy point for every action before it reaches Windows."""
+
+    @staticmethod
+    def is_safe(name: str) -> bool:
+        return name in _SAFE
 
     def evaluate(self, intent: Intent, *, confirmations_enabled: bool = True) -> PermissionDecision:
         name = intent.name

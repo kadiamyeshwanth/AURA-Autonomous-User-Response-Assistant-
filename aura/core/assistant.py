@@ -35,6 +35,7 @@ from aura.memory.long_term import LongTermMemory
 from aura.memory.short_term import ShortTermMemory
 from aura.nlp.intent_parser import IntentParser
 from aura.nlp.llm_intent import LLMIntentClassifier
+from aura.nlp.llm_planner import LLMPlanner
 from aura.plugins import PluginContext, PluginRegistry
 from aura.security.policy import SecurityPolicy
 from aura.skills.registry import WorkflowRegistry
@@ -89,6 +90,7 @@ class Assistant:
         # Local model: shared by the intent fallback and conversation
         self._ollama = OllamaClient()
         self._classifier = LLMIntentClassifier(self._ollama)
+        self._task_planner = LLMPlanner(self._ollama)
         self._screen = ScreenAction(self._ollama)  # vision questions go to the local model only
 
         # Conversation backends
@@ -102,6 +104,8 @@ class Assistant:
         self._pending_intent: Intent | None = None
         self._pending_confirmation_msg: str = ""
         self._pending_is_guess: bool = False
+        self._pending_plan: list[Intent] | None = None  # a multi-step plan awaiting the user's go-ahead
+        self._plan_rest: list[Intent] = []              # steps to resume after a mid-plan confirmation
 
         # Optional external callbacks (set by UI)
         self.on_timer_fired: Callable[[str], None] | None = None
@@ -141,9 +145,23 @@ class Assistant:
             and self._settings.get("llm_intent_enabled", True)
             and self._classifier.looks_like_command(text)
         ):
-            llm_intent = self._classifier.classify(text)
+            llm_intent = None
+            if self._looks_multi_step(text):
+                # Sequencing words: let the planner decompose before a single
+                # intent gets guessed for the whole sentence.
+                steps = self._task_planner.plan(text)
+                if len(steps) >= 2:
+                    return self._propose_plan(text, steps)
+                if len(steps) == 1:
+                    llm_intent = steps[0]
+            if llm_intent is None:
+                llm_intent = self._classifier.classify(text)
             if llm_intent is not None:
                 intents, source = [llm_intent], "LLM"
+                if self.safe_mode and not self._allowed_in_safe_mode(llm_intent.name):
+                    result = ActionResult(False, self._SAFE_MODE_REFUSAL, AssistantState.ERROR)
+                    self._finish_turn(text, f"LLM:{llm_intent.name}", result)
+                    return result
                 if llm_intent.name not in self._READ_ONLY:
                     # The exact parser didn't understand this; the model guessed.
                     # Anything that changes state is read back before it runs.
@@ -168,13 +186,11 @@ class Assistant:
                 self._finish_turn(text, "CONFIRMATION", result)
                 return result
             # A different command arrived: the pending action is abandoned, not kept forever.
-            self._pending_intent = None
-            self._pending_confirmation_msg = ""
-            self._pending_is_guess = False
+            self._clear_pending()
             prefix = "Cancelled that. "
 
         logger.info("Intents via %s: %s", source, intents)
-        result = self._planner.plan_and_execute(intents)
+        result = self._run_plan(intents)
         if prefix:
             result = ActionResult(result.success, prefix + result.response, result.state,
                                   result.requires_confirmation, result.confirmation_intent)
@@ -218,32 +234,98 @@ class Assistant:
             return False
         return None
 
+    _SAFE_MODE_REFUSAL = "Safe mode is on, so I only answer questions right now. Say 'exit safe mode' to unlock actions."
+
+    @property
+    def safe_mode(self) -> bool:
+        return bool(self._settings.get("safe_mode", False))
+
+    def _allowed_in_safe_mode(self, name: str) -> bool:
+        """Safe mode = answers only: read-only intents, memory recall, and leaving safe mode."""
+        return name in self._READ_ONLY or name in {
+            "SAFE_MODE_ON", "SAFE_MODE_OFF", "UNKNOWN", "UNSUPPORTED_DANGEROUS", "PLUGIN",
+        }
+
+    def _clear_pending(self) -> None:
+        self._pending_intent = None
+        self._pending_confirmation_msg = ""
+        self._pending_is_guess = False
+        self._pending_plan = None
+        self._plan_rest = []
+
+    @staticmethod
+    def _looks_multi_step(text: str) -> bool:
+        return bool(re.search(r"\b(?:and then|then|after that|first|next|finally|and)\b|,", text, re.I)) or bool(
+            re.match(r"^(?:set up|set me up|get me (?:set up|ready)|prepare|help me (?:start|get started)|start my)\b", text.strip(), re.I)
+        )
+
+    def _propose_plan(self, text: str, steps: list[Intent]) -> ActionResult:
+        """Read a multi-step plan back and wait for a go-ahead before running any of it."""
+        if self.safe_mode and any(not self._allowed_in_safe_mode(s.name) for s in steps):
+            result = ActionResult(False, self._SAFE_MODE_REFUSAL, AssistantState.ERROR)
+            self._finish_turn(text, "PLAN", result)
+            return result
+        names = [describe_intent(step, self._applications._DISPLAY_NAMES) for step in steps]
+        listed = ", ".join(names[:-1]) + f" and {names[-1]}" if len(names) > 1 else names[0]
+        self._pending_plan = steps
+        self._pending_intent = steps[0]  # marks a confirmation as pending
+        self._pending_is_guess = True
+        self._pending_confirmation_msg = f"I'll do {len(steps)} things: {listed}. Go ahead?"
+        self.state.set(AssistantState.IDLE)
+        result = ActionResult(True, self._pending_confirmation_msg, AssistantState.IDLE,
+                              requires_confirmation=True, confirmation_intent=steps[0])
+        self._finish_turn(text, "PLAN:" + ",".join(s.name for s in steps), result)
+        return result
+
+    def _run_plan(self, steps: list[Intent]) -> ActionResult:
+        result = self._planner.plan_and_execute(steps)
+        if result.requires_confirmation:
+            self._plan_rest = list(self._planner.remaining)
+        return result
+
     def _handle_confirmation(self, decision: bool | None) -> ActionResult:
         yes = decision is True
         no = decision is False
 
         intent = self._pending_intent
         is_guess = self._pending_is_guess
+        plan = self._pending_plan
+        rest = self._plan_rest
         self._pending_intent = None
         self._pending_is_guess = False
+        self._pending_plan = None
+        self._plan_rest = []
 
         if yes:
             self._pending_confirmation_msg = ""
+            if plan:
+                return self._run_plan(plan)
             if is_guess:
                 # Confirmed interpretation: now it takes the normal route, so
                 # discovery, preflight and the security policy still apply.
-                return self._execute_intent(intent)  # type: ignore[arg-type]
-            self.state.set(AssistantState.EXECUTING)
-            result = self._remember_result(self._run_action(intent))  # type: ignore[arg-type]
-            final_state = AssistantState.SUCCESS if result.success else AssistantState.ERROR
-            self.state.set(final_state)
-            return ActionResult(result.success, result.response, final_state)
+                result = self._execute_intent(intent)  # type: ignore[arg-type]
+            else:
+                self.state.set(AssistantState.EXECUTING)
+                outcome = self._remember_result(self._run_action(intent))  # type: ignore[arg-type]
+                final_state = AssistantState.SUCCESS if outcome.success else AssistantState.ERROR
+                self.state.set(final_state)
+                result = ActionResult(outcome.success, outcome.response, final_state)
+            if rest and not result.requires_confirmation:
+                # The confirmed step was part of a plan: carry on with what's left.
+                more = self._run_plan(rest)
+                return ActionResult(result.success and more.success, f"{result.response} {more.response}",
+                                    more.state, more.requires_confirmation, more.confirmation_intent)
+            return result
         if no:
             self._pending_confirmation_msg = ""
             self.state.set(AssistantState.IDLE)
-            return ActionResult(True, "Understood. Action cancelled.", AssistantState.IDLE)
+            what = "the plan" if plan or rest else "action"
+            return ActionResult(True, f"Understood. {what.capitalize()} cancelled.", AssistantState.IDLE)
         # Unclear response — ask again
         self._pending_intent = intent
+        self._pending_is_guess = is_guess
+        self._pending_plan = plan
+        self._plan_rest = rest
         return ActionResult(
             True,
             f"{self._pending_confirmation_msg} Please say yes or no.",
@@ -307,6 +389,7 @@ class Assistant:
         )
         if not decision.allowed:
             self._pending_intent = intent
+            self._pending_is_guess = False
             self._pending_confirmation_msg = decision.reason
             self.state.set(AssistantState.IDLE)
             return ActionResult(
@@ -354,6 +437,8 @@ class Assistant:
         return None
 
     def _preflight(self, intent: Intent) -> str | None:
+        if self.safe_mode and not self._allowed_in_safe_mode(intent.name):
+            return self._SAFE_MODE_REFUSAL
         if intent.name in self._GIT_INTENTS and intent.name != "RUN_TESTS" and self._repository() is None:
             return "I don't know which project you mean. Say 'open my [name] project' first."
         if intent.name == "GIT_BRANCH" and not DeveloperAction.valid_branch(intent.query):
@@ -458,6 +543,12 @@ class Assistant:
             ctx = PluginContext(recall=self.long_term.recall, remember=self.long_term.remember,
                                 setting=self._settings.get, dry_run=self._dry_run)
             return self._plugins.run(app, query, ctx)
+        if n == "SAFE_MODE_ON":
+            self._settings.set("safe_mode", True)
+            return ExecutionResult(True, "Safe mode on. I'll only answer questions until you say 'exit safe mode'.")
+        if n == "SAFE_MODE_OFF":
+            self._settings.set("safe_mode", False)
+            return ExecutionResult(True, "Safe mode off. Actions are back.")
         if n == "CHECK_WEATHER":
             return self._weather.today(self._city())
         if n == "CALENDAR_DAY":

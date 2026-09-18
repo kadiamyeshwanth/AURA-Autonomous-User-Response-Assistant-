@@ -143,6 +143,8 @@ PASSING: list[tuple[str, list[Expected]]] = [
     ("will it rain tomorrow", [("CHECK_WEATHER", {})]),
     ("give me my daily briefing", [("DAILY_BRIEFING", {})]),
     ("AURA, what is this error?", [("DESCRIBE_SCREEN", {"value": "window"})]),
+    ("enter safe mode", [("SAFE_MODE_ON", {})]),
+    ("exit safe mode", [("SAFE_MODE_OFF", {})]),
     ("what meetings do I have today", [("CALENDAR_DAY", {"query": "today"})]),
     ("what's on my calendar tomorrow", [("CALENDAR_DAY", {"query": "tomorrow"})]),
     ("when is my next meeting", [("CALENDAR_NEXT", {})]),

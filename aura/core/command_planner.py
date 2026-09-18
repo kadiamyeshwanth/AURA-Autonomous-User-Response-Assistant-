@@ -22,23 +22,29 @@ class CommandPlanner:
             executor: An object with a ``_execute_intent(intent) -> ActionResult`` method.
         """
         self._executor = executor
+        self.remaining: list[Intent] = []  # steps not run because one needed confirmation
 
     def plan_and_execute(self, intents: list[Intent]) -> ActionResult:
         """Execute a list of intents sequentially; aggregate results."""
         if not intents:
             return ActionResult(False, "I didn't understand that command.", AssistantState.ERROR)
 
+        self.remaining = []
         if len(intents) == 1:
             return self._executor._execute_intent(intents[0])
 
         results: list[ActionResult] = []
-        for intent in intents:
+        for index, intent in enumerate(intents):
             logger.info("Planner executing: %s", intent)
             result = self._executor._execute_intent(intent)
             results.append(result)
-            # Stop chain on confirmation-required or error
+            # Stop the chain at a confirmation; the assistant resumes the rest once answered.
+            # What already happened is reported alongside the question.
             if result.requires_confirmation:
-                return result
+                self.remaining = list(intents[index + 1:])
+                done = " ".join(r.response for r in results[:-1])
+                return ActionResult(result.success, f"{done} {result.response}".strip(), result.state,
+                                    True, result.confirmation_intent)
 
         successes = [r for r in results if r.success]
         failures = [r for r in results if not r.success]
