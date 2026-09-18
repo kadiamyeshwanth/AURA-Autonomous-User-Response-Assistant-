@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from pathlib import Path
 
-from aura.actions.applications import ApplicationAction
+from aura.actions.applications import ApplicationAction, DiscoveredApplication
 from aura.actions.browser import BrowserAction
 from aura.actions.developer import DeveloperAction
 from aura.actions.desktop import DesktopAction
@@ -52,12 +53,12 @@ class Assistant:
         self._applications = ApplicationAction(dry_run=dry_run)
         self._folders = FolderAction(dry_run=dry_run)
         self._browser = BrowserAction(dry_run=dry_run)
-        self._system = SystemAction()
-        self._media = MediaAction()
-        self._window = WindowManager()
+        self._system = SystemAction(dry_run=dry_run)
+        self._media = MediaAction(dry_run=dry_run)
+        self._window = WindowManager(dry_run=dry_run)
         self._files = FileAction(dry_run=dry_run)
-        self._developer = DeveloperAction()
-        self._desktop = DesktopAction()
+        self._developer = DeveloperAction(dry_run=dry_run)
+        self._desktop = DesktopAction(dry_run=dry_run)
         self._productivity = ProductivityAction()
 
         # Memory
@@ -164,6 +165,22 @@ class Assistant:
                 AssistantState.ERROR,
             )
 
+        # --- Unknown application names are resolved first, never launched.
+        # Discovery turns "open foo" into a confirmed launch of one specific
+        # file, so the confirmation prompt can name exactly what will run.
+        if intent.name == "OPEN_APPLICATION" and not ApplicationAction.is_known(intent.application or ""):
+            intent = self._resolve_unknown_application(intent)
+            if intent is None:
+                self.state.set(AssistantState.ERROR)
+                return ActionResult(False, "I couldn't find that application on your computer.", AssistantState.ERROR)
+
+        # --- Preflight: refuse outright before asking for confirmation, so the
+        # user never approves something that would be rejected anyway.
+        refusal = self._preflight(intent)
+        if refusal:
+            self.state.set(AssistantState.ERROR)
+            return ActionResult(False, refusal, AssistantState.ERROR)
+
         # --- Security check ---
         decision = self._policy.evaluate(
             intent,
@@ -187,6 +204,28 @@ class Assistant:
         self.state.set(final_state)
         return ActionResult(result.success, result.response, final_state)
 
+    def _preflight(self, intent: Intent) -> str | None:
+        if intent.name == "CLOSE_APPLICATION":
+            return self._window.refusal(intent.application or "")
+        if intent.name == "GIT_COMMAND":
+            parts = (intent.query or "").split()
+            return DeveloperAction.validate_git(parts) if parts else "No git command provided."
+        return None
+
+    def _resolve_unknown_application(self, intent: Intent) -> Intent | None:
+        """Map an unknown app name to an OPEN_DISCOVERED_APPLICATION intent.
+
+        Slot usage: ``application`` keeps the user's words, ``query`` holds the
+        resolved path and ``value`` the display name shown in the confirmation.
+        """
+        name = intent.application or ""
+        found = self._applications.discover(name)
+        if found is None:
+            logger.info("Discovery found nothing for %r", name)
+            return None
+        logger.info("Discovery resolved %r -> %s", name, found.path)
+        return Intent("OPEN_DISCOVERED_APPLICATION", application=name, query=str(found.path), value=found.display)
+
     def _run_action(self, intent: Intent) -> ExecutionResult:  # noqa: C901
         """Dispatch a confirmed / safe intent to the correct action module."""
         n = intent.name
@@ -196,6 +235,10 @@ class Assistant:
         # ---- Applications ----
         if n == "OPEN_APPLICATION":
             return self._applications.open(app)
+        if n == "OPEN_DISCOVERED_APPLICATION":
+            path = Path(query)
+            kind = "shortcut" if path.suffix.lower() == ".lnk" else "executable"
+            return self._applications.launch(DiscoveredApplication(intent.value or path.stem, path, kind))
         if n == "CLOSE_APPLICATION":
             return self._window.close(app)
 
@@ -209,7 +252,7 @@ class Assistant:
 
         # ---- Browser / Web ----
         if n == "OPEN_BROWSER":
-            return self._browser.open("https://www.google.com", "Opening your browser.")
+            return self._browser.open("https://www.google.com", "Opening your browser.", planned="open your browser")
         if n == "SEARCH_WEB":
             return self._browser.search(query)
         if n == "OPEN_YOUTUBE":
@@ -217,7 +260,7 @@ class Assistant:
         if n == "SEARCH_YOUTUBE":
             return self._browser.youtube(query)
         if n == "OPEN_WEBSITE":
-            return self._browser.open(f"https://{query}", f"Opening {query}.")
+            return self._browser.open(f"https://{query}", f"Opening {query}.", planned=f"open {query}")
 
         # ---- System (safe) ----
         if n == "CHECK_BATTERY":

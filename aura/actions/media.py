@@ -11,6 +11,9 @@ logger = logging.getLogger(__name__)
 class MediaAction:
     """Volume control and media key simulation for Windows."""
 
+    def __init__(self, *, dry_run: bool = False) -> None:
+        self._dry_run = dry_run
+
     # ------------------------------------------------------------------ #
     # Volume                                                               #
     # ------------------------------------------------------------------ #
@@ -31,6 +34,8 @@ class MediaAction:
     def set_volume(self, level: int) -> ExecutionResult:
         """Set master volume to an absolute percentage (0-100) via PowerShell / pycaw."""
         level = max(0, min(100, level))
+        if self._dry_run:
+            return ExecutionResult(True, f"I would set the volume to {level} percent.")
         try:
             from ctypes import cast, POINTER
             from comtypes import CLSCTX_ALL
@@ -70,9 +75,10 @@ class MediaAction:
     # Internal                                                             #
     # ------------------------------------------------------------------ #
 
-    @staticmethod
-    def _send_keys(key_name: str, count: int, success_msg: str) -> ExecutionResult:
+    def _send_keys(self, key_name: str, count: int, success_msg: str) -> ExecutionResult:
         """Use PowerShell SendKeys / WScript to press a virtual key."""
+        if self._dry_run:
+            return ExecutionResult(True, f"I would press {key_name} {count} time{'s' if count != 1 else ''}.")
         _VK = {
             "VolumeUp": 175,
             "VolumeDown": 174,

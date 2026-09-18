@@ -12,11 +12,20 @@ logger = logging.getLogger(__name__)
 
 
 class FileAction:
-    """File and folder operations: create, find, rename, move.
+    """File and folder operations: create, find, rename, move, delete.
 
-    DELETE is intentionally excluded from this module — it requires
-    explicit confirmation handled by the security layer and assistant.
+    Delete goes to the Recycle Bin and, like rename and move, only runs after
+    the security layer has obtained the user's confirmation.
     """
+
+    # A single search hit is opened automatically only if it is a document or
+    # media file. Anything else (exe, bat, ps1, lnk, ...) is reported, never run.
+    _OPENABLE_SUFFIXES = frozenset({
+        ".pdf", ".txt", ".md", ".rtf", ".csv", ".json", ".xml", ".yaml", ".yml",
+        ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods",
+        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg",
+        ".mp3", ".wav", ".flac", ".m4a", ".mp4", ".mkv", ".mov", ".avi",
+    })
 
     def __init__(self, *, dry_run: bool = False) -> None:
         self._dry_run = dry_run
@@ -89,11 +98,14 @@ class FileAction:
             return ExecutionResult(False, f"I couldn't find any file matching '{query}'.")
         if len(matches) == 1:
             path = matches[0]
-            if not self._dry_run:
-                try:
-                    os.startfile(path)  # type: ignore[attr-defined]
-                except OSError:
-                    pass
+            if path.suffix.lower() not in self._OPENABLE_SUFFIXES:
+                return ExecutionResult(True, f"Found {path}. I don't open that kind of file automatically.")
+            if self._dry_run:
+                return ExecutionResult(True, f"Found {path}. I would open it.")
+            try:
+                os.startfile(path)  # type: ignore[attr-defined]
+            except OSError as exc:
+                return ExecutionResult(True, f"Found {path}, but Windows could not open it: {exc}")
             return ExecutionResult(True, f"Found and opened: {path}")
         names = ", ".join(str(m) for m in matches[:3])
         suffix = " Search was limited to the first 10,000 items." if scanned > 10_000 else ""

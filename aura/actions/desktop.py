@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import socket
+import time
 
 from aura.actions.results import ExecutionResult
 
 
 class DesktopAction:
     """Read-only desktop diagnostics and safe foreground-window controls."""
+
+    def __init__(self, *, dry_run: bool = False) -> None:
+        self._dry_run = dry_run
 
     def clipboard(self) -> ExecutionResult:
         try:
@@ -50,9 +54,19 @@ class DesktopAction:
         try:
             import psutil
             processes = []
+            # cpu_percent needs two samples; prime every process, wait, then read.
+            for process in psutil.process_iter(["name"]):
+                try:
+                    process.cpu_percent(None)
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+            time.sleep(0.5)
+            cores = psutil.cpu_count() or 1
             for process in psutil.process_iter(["name", "cpu_percent", "memory_info"]):
                 info = process.info
-                cpu = float(info.get("cpu_percent") or 0)
+                if (info.get("name") or "").lower() == "system idle process":
+                    continue
+                cpu = float(info.get("cpu_percent") or 0) / cores
                 memory = int(getattr(info.get("memory_info"), "rss", 0))
                 processes.append((cpu, memory, info.get("name") or "unknown"))
             top_cpu = sorted(processes, reverse=True)[:3]
@@ -84,6 +98,8 @@ class DesktopAction:
         if not matches:
             return ExecutionResult(False, f"I couldn't find an open window matching '{target}'.")
         hwnd, title = matches[0]
+        if self._dry_run:
+            return ExecutionResult(True, f"I would switch to {title}.")
         try:
             win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
             win32gui.SetForegroundWindow(hwnd)

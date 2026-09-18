@@ -9,12 +9,22 @@ from aura.actions.results import ExecutionResult
 
 
 class SystemAction:
-    """Safe system-level actions (screenshot, battery, storage, time, lock, shutdown)."""
+    """System-level actions (screenshot, battery, storage, time, lock, shutdown).
+
+    Read-only queries always run. Anything that changes the machine honours
+    ``dry_run`` so ``python main.py --dry-run`` can never lock, shut down or
+    restart the computer.
+    """
+
+    def __init__(self, *, dry_run: bool = False) -> None:
+        self._dry_run = dry_run
 
     def screenshot(self) -> ExecutionResult:
         destination = Path.home() / "Pictures" / "AURA"
-        destination.mkdir(parents=True, exist_ok=True)
         file_path = destination / f"screenshot-{datetime.now():%Y%m%d-%H%M%S}.png"
+        if self._dry_run:
+            return ExecutionResult(True, f"I would save a screenshot to {file_path}.")
+        destination.mkdir(parents=True, exist_ok=True)
         script = (
             "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; "
             "$bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds; "
@@ -66,6 +76,8 @@ class SystemAction:
 
     def lock_pc(self) -> ExecutionResult:
         """Lock the workstation immediately."""
+        if self._dry_run:
+            return ExecutionResult(True, "I would lock your computer.")
         try:
             subprocess.run(["rundll32.exe", "user32.dll,LockWorkStation"], check=False, timeout=5)
             return ExecutionResult(True, "Locking your computer.")
@@ -73,6 +85,8 @@ class SystemAction:
             return ExecutionResult(False, f"I couldn't lock the screen: {exc}")
 
     def open_settings(self) -> ExecutionResult:
+        if self._dry_run:
+            return ExecutionResult(True, "I would open Windows Settings.")
         try:
             subprocess.Popen(["ms-settings:"], shell=True)
             return ExecutionResult(True, "Opening Windows Settings.")
@@ -85,6 +99,8 @@ class SystemAction:
 
     def shutdown(self, delay_seconds: int = 5) -> ExecutionResult:
         """Shutdown the computer. MUST only be called after explicit confirmation."""
+        if self._dry_run:
+            return ExecutionResult(True, f"I would shut down your computer in {delay_seconds} seconds.")
         try:
             subprocess.run(["shutdown", "/s", "/t", str(delay_seconds)], check=False)
             return ExecutionResult(True, f"Shutting down in {delay_seconds} seconds.")
@@ -93,6 +109,8 @@ class SystemAction:
 
     def restart(self, delay_seconds: int = 5) -> ExecutionResult:
         """Restart the computer. MUST only be called after explicit confirmation."""
+        if self._dry_run:
+            return ExecutionResult(True, f"I would restart your computer in {delay_seconds} seconds.")
         try:
             subprocess.run(["shutdown", "/r", "/t", str(delay_seconds)], check=False)
             return ExecutionResult(True, f"Restarting in {delay_seconds} seconds.")
@@ -100,6 +118,8 @@ class SystemAction:
             return ExecutionResult(False, f"Restart failed: {exc}")
 
     def sign_out(self) -> ExecutionResult:
+        if self._dry_run:
+            return ExecutionResult(True, "I would sign you out.")
         try:
             subprocess.run(["shutdown", "/l"], check=False)
             return ExecutionResult(True, "Signing out.")

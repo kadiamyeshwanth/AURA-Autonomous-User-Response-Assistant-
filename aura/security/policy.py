@@ -27,18 +27,20 @@ _SAFE = frozenset({
     "REMEMBER", "RECALL", "RECALL_ALL", "FORGET", "FORGET_ALL",
     "FIND_FILE", "GIT_STATUS", "RUN_TESTS", "START_DEV_SERVER",
     "SET_TIMER", "SET_REMINDER", "START_FOCUS",
-    "ADD_TASK", "LIST_TASKS", "CLEAR_TASKS",
+    "ADD_TASK", "LIST_TASKS",
     "LOCK_PC",
 })
 
 # Intents that ask the user before proceeding
 _CONFIRM = frozenset({
     "CLOSE_APPLICATION", "CREATE_FOLDER", "CREATE_FILE", "RENAME_FILE", "DELETE_FILE", "MOVE_FILE", "SIGN_OUT", "GIT_COMMAND", "CLEAR_TASKS",
+    "OPEN_DISCOVERED_APPLICATION",
 })
 
 # These may never bypass confirmation: the setting only relaxes reversible
 # convenience actions such as creating an empty item or closing an app.
-_ALWAYS_CONFIRM = frozenset({"DELETE_FILE", "MOVE_FILE", "RENAME_FILE", "SIGN_OUT"})
+# Launching an executable that is not on the allow-list is never "convenience".
+_ALWAYS_CONFIRM = frozenset({"DELETE_FILE", "MOVE_FILE", "RENAME_FILE", "SIGN_OUT", "OPEN_DISCOVERED_APPLICATION"})
 
 # Intents that are always high-risk
 _HIGH_RISK = frozenset({
@@ -74,9 +76,15 @@ class SecurityPolicy:
     def _confirm_message(name: str, intent: Intent) -> str:
         messages = {
             "RENAME_FILE": "Are you sure you want me to rename that file?",
-            "DELETE_FILE": "That will permanently delete the file. Are you sure?",
+            "DELETE_FILE": "That will move the item to the Recycle Bin. Are you sure?",
             "MOVE_FILE": "Are you sure you want me to move that file?",
             "SIGN_OUT": "Are you sure you want to sign out?",
+            "CLOSE_APPLICATION": f"Close {intent.application or 'that application'}? Unsaved work will be prompted for, not lost.",
+            "CLEAR_TASKS": "That will clear your whole task list. Are you sure?",
+            "OPEN_DISCOVERED_APPLICATION": (
+                f"'{intent.application}' isn't an app I know. I found {intent.value} on your computer. "
+                "Should I open it?"
+            ),
         }
         return messages.get(name, "I need your confirmation before performing that action.")
 
