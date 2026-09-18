@@ -1,6 +1,6 @@
 # AURA Architecture Reference
 
-Updated 2026-09-19 after roadmap Phase 2 (projects, git, plugins, briefing).
+Updated 2026-09-19 after roadmap Phase 3 (screen awareness, calendar, GitHub).
 
 ## The path of one utterance
 
@@ -99,6 +99,11 @@ assistant remember what was touched. Every module honours `dry_run`.
 - `projects.py` — find a project by name under the project roots; open in
   VS Code or Explorer.
 - `weather.py` — Open-Meteo geocoding + today's forecast.
+- `calendar.py` — iCal feed (URL or file) → today/tomorrow/next event, with
+  recurrence expansion and a 10-minute cache.
+- `github.py` — GitHub pages from the current project's `origin` remote.
+- `screen.py` — screenshot of the active window/screen → local vision model
+  (Ollama) → answer. Never OpenAI.
 - `productivity.py` — timers, reminders (duration or clock time), focus
   sessions, task list.
 

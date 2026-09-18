@@ -144,7 +144,8 @@ class IntentParser:
     # Words that look like memory keys but belong to system queries.
     _NOT_A_MEMORY_KEY = re.compile(
         r"\b(?:time|date|battery|storage|version|clipboard|ip|ip address|internet|wifi|wi-fi|cpu|ram|memory|"
-        r"resources|tasks?|todo|to-do|history|memories|workflows|skills|weather|briefing)\b", _I)
+        r"resources|tasks?|todo|to-do|history|memories|workflows|skills|weather|briefing|calendar|schedule|"
+        r"meeting|meetings|next meeting)\b", _I)
 
     _SPLIT = re.compile(r"\s*,\s*|\s+and then\s+|\s+and\s+|\s+then\s+|\s+also\s+|\s+after that\s+", _I)
 
@@ -258,6 +259,24 @@ class IntentParser:
         screen = self._match_screen(t)
         if screen is not None:
             return screen
+        # Calendar
+        if self._s(r"\b(?:when(?:'s| is) my next (?:meeting|event|appointment|call)|what(?:'s| is) next on my calendar|next (?:meeting|event) on my calendar)\b", t):
+            return Intent("CALENDAR_NEXT")
+        m = self._s(r"^(?:what(?:'s| is| do i have) on my (?:calendar|schedule|agenda)|what (?:meetings|events|appointments) do i have|do i have (?:any )?(?:meetings|events|appointments)|(?:show|read)(?: me)? my (?:calendar|schedule|agenda)|my (?:calendar|schedule|agenda) for)(?: (today|tomorrow))?$", t)
+        if m:
+            return Intent("CALENDAR_DAY", query=(m.group(1) or "today").lower())
+        # GitHub (account pages need no repository; repo pages use the current project's remote)
+        if self._s(r"^(?:open|show|go to)(?: up)?(?: my)? (?:pull requests|prs|pulls)(?: on github)?$", t):
+            return Intent("GITHUB_MINE", query="pulls")
+        if self._s(r"^(?:open|show|go to)(?: up)?(?: my)? (?:issues(?: assigned to me)?|assigned issues)(?: on github)?$", t):
+            return Intent("GITHUB_MINE", query="issues")
+        if self._s(r"^(?:open|show|go to)(?: up)?(?: my)? (?:github )?notifications$", t):
+            return Intent("GITHUB_MINE", query="notifications")
+        m = self._s(r"^(?:open|show|go to)(?: up)? (?:this|the|the current|my current) (?:repo|repository|project)(?:'s)? ?(pull requests|prs|pulls|issues|actions|workflows)?(?: on github| page)?$|^(?:open|show) (?:this|the) (?:repo|project) on github$", t)
+        if m:
+            page = (m.group(1) or "").lower()
+            page = {"prs": "pulls", "pull requests": "pulls", "workflows": "actions"}.get(page, page)
+            return Intent("GITHUB_REPO", query=page)
         if self._s(r"\b(?:weather|forecast)\b|\b(?:is it|will it|is it going to) (?:rain|snow|be (?:hot|cold|sunny|cloudy))\b|\btemperature outside\b|\bhow (?:hot|cold) is it\b", t):
             return Intent("CHECK_WEATHER")
         if self._s(r"\b(?:show|open|read|list)\b.{0,10}\b(?:command |action )?history\b", t):

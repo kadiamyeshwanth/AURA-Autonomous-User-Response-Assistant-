@@ -32,6 +32,7 @@ _DEFAULTS: dict[str, Any] = {
     "startup_briefing": False,   # speak the daily briefing after the greeting
     "screen_awareness_enabled": True,  # "what's this error?" sends a screenshot to the LOCAL model only
     "weather_city": "",          # or say: remember that my city is Hyderabad
+    "calendar_ics": "",          # private iCal URL or .ics path; or say: remember that my calendar link is ...
     "project_roots": [],         # extra folders to search for "open my X project"
     "openai_model": "gpt-4o-mini",
 }

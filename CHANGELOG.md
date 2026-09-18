@@ -10,6 +10,12 @@
   "list my plugins".
 - Weather (Open-Meteo) via a remembered city; daily briefing on request or
   after the startup greeting (`startup_briefing`).
+- Screen awareness: "what is this error?", "what's on my screen" answered
+  from a screenshot by the local vision model (Ollama only).
+- Calendar from a private iCal link or .ics file: today, tomorrow, next
+  event; included in the briefing. Recurring events expanded.
+- GitHub pages for the current project (repo, pull requests, issues,
+  actions) and account pages, from the `origin` remote; no token.
 
 ## 1.0.0b1 — 2026-09-19
 

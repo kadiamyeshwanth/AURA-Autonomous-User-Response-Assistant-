@@ -7,10 +7,12 @@ from pathlib import Path
 
 from aura.actions.applications import ApplicationAction, DiscoveredApplication
 from aura.actions.browser import BrowserAction
+from aura.actions.calendar import CalendarAction
 from aura.actions.developer import DeveloperAction
 from aura.actions.desktop import DesktopAction
 from aura.actions.files import FileAction
 from aura.actions.folders import FolderAction
+from aura.actions.github import GitHubAction
 from aura.actions.media import MediaAction
 from aura.actions.productivity import ProductivityAction
 from aura.actions.projects import ProjectAction
@@ -71,6 +73,8 @@ class Assistant:
         self._productivity = ProductivityAction()
         self._projects = ProjectAction(dry_run=dry_run)
         self._weather = WeatherAction()
+        self._calendar = CalendarAction()
+        self._github = GitHubAction(self._browser)
         self._plugins = PluginRegistry()
         self._dry_run = dry_run
 
@@ -194,6 +198,7 @@ class Assistant:
         "CHECK_BATTERY", "CHECK_STORAGE", "CHECK_TIME", "READ_CLIPBOARD", "CHECK_NETWORK", "CHECK_IP",
         "TOP_PROCESSES", "SHOW_HISTORY", "LIST_WORKFLOWS", "LIST_TASKS", "RECALL", "RECALL_ALL",
         "FIND_FILE", "FIND_RECENT", "CHECK_WEATHER", "DAILY_BRIEFING", "DESCRIBE_SCREEN",
+        "CALENDAR_DAY", "CALENDAR_NEXT",
     })
 
     _YES_WORDS = frozenset({"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "proceed", "affirmative", "correct"})
@@ -455,6 +460,14 @@ class Assistant:
             return self._plugins.run(app, query, ctx)
         if n == "CHECK_WEATHER":
             return self._weather.today(self._city())
+        if n == "CALENDAR_DAY":
+            return self._calendar.day(self._calendar_source(), 1 if query == "tomorrow" else 0)
+        if n == "CALENDAR_NEXT":
+            return self._calendar.next_event(self._calendar_source())
+        if n == "GITHUB_MINE":
+            return self._github.open_my(query or "pulls")
+        if n == "GITHUB_REPO":
+            return self._github.open_repo(self._repository(), query)
         if n == "DESCRIBE_SCREEN":
             if not self._settings.get("screen_awareness_enabled", True):
                 return ExecutionResult(False, "Screen awareness is turned off in Settings.")
@@ -626,6 +639,13 @@ class Assistant:
         # Fallback
         return ExecutionResult(False, f"I don't know how to handle '{n}' yet.")
 
+    def _calendar_source(self) -> str | None:
+        for key in ("calendar link", "calendar", "calendar url"):
+            value = self.long_term.recall(key)
+            if value:
+                return value
+        return self._settings.get("calendar_ics") or None
+
     def _city(self) -> str | None:
         return self.long_term.recall("city") or self.long_term.recall("location") or (self._settings.get("weather_city") or None)
 
@@ -640,6 +660,11 @@ class Assistant:
             weather = self._weather.today(city)
             if weather.success:
                 parts.append(weather.response)
+        source = self._calendar_source()
+        if source:
+            agenda = self._calendar.day(source, 0)
+            if agenda.success:
+                parts.append(agenda.response)
         battery = self._system.battery()
         if battery.success:
             parts.append(battery.response)

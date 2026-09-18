@@ -5,6 +5,36 @@ is next. The full roadmap is at the bottom.
 
 ---
 
+## 2026-09-19 — Roadmap Phase 3: screen awareness, calendar, GitHub
+
+- **Screen awareness** (`aura/actions/screen.py`, `DESCRIBE_SCREEN`):
+  captures the active window (Pillow `ImageGrab` + `GetForegroundWindow`)
+  or the whole screen, downscales to 1280 px, and asks the local
+  multimodal Ollama model the user's question with the image attached.
+  Local only, never OpenAI, image not stored; `screen_awareness_enabled`
+  setting. The answer joins short-term history so follow-ups work. Live:
+  gemma3 described the active VS Code window in 6 s (18 s for a full
+  screen on first call).
+- **Calendar** (`aura/actions/calendar.py`, `CALENDAR_DAY`/`CALENDAR_NEXT`):
+  iCalendar feed from a private URL or `.ics` file (remembered "calendar
+  link" or `calendar_ics`), parsed with `icalendar`, recurrences expanded
+  with `dateutil`, UTC converted to local, all-day events first, 10-minute
+  cache. Included in the daily briefing. Chosen over Google OAuth because
+  it needs no app registration and works for Google, Outlook and iCloud.
+- **GitHub** (`aura/actions/github.py`, `GITHUB_MINE`/`GITHUB_REPO`):
+  repository slug from the current project's `origin` remote (https or
+  ssh); opens repo / pulls / issues / actions, and the account's pulls,
+  assigned issues and notifications. No token; `gh` is not installed.
+- **Not done: phoneme lip sync.** The avatar is a procedural orb with one
+  mouth-open parameter; amplitude-driven lip sync (week 5) already moves it
+  in time with speech, and SAPI's viseme events would need a COM event
+  sink for a difference that isn't visible on this avatar. Revisit with a
+  rigged (Live2D) character.
+- 128 tests; scoreboard at 120 passing phrases. New dependencies:
+  `icalendar`, `python-dateutil` (added to requirements, pyproject, spec).
+
+---
+
 ## 2026-09-19 — Roadmap Phase 2: projects, git, plugins, briefing
 
 - **Projects** (`aura/actions/projects.py`, `OPEN_PROJECT`): name → remembered

@@ -25,8 +25,11 @@ follow-ups ("find my resume" → "delete this file"), compound commands
 ("open Chrome and search for reinforcement learning"), projects by name
 ("open my BTP project" finds it under your project folders and remembers
 it), git by voice (branch, checkout, commit, push, pull — each confirmed),
-YAML workflows and Python plugins, weather and a daily briefing, local
-(Ollama) or OpenAI conversation, and a procedural avatar with seven states.
+YAML workflows and Python plugins, weather, your calendar ("what meetings
+do I have today", "when is my next meeting"), a daily briefing, GitHub
+pages for the current project, screen awareness ("what is this error?" —
+answered from a screenshot by the local model), local (Ollama) or OpenAI
+conversation, and a procedural avatar with seven states.
 
 Voice is offline by default: a Vosk keyword spotter for the wake word and
 Whisper (`base.en`) for commands, both running locally; speech output is
@@ -94,7 +97,11 @@ Every action passes `aura/security/policy.py`:
   command clip, and only after you press Start or say the wake word — set
   `stt_engine` to `google` to choose that explicitly.
 - With `OPENAI_API_KEY` set, conversation text (and recent history) goes to
-  OpenAI. Without it, Ollama answers locally.
+  OpenAI. Without it, Ollama answers locally. Screenshots for screen
+  awareness go to Ollama only.
+- Weather sends your city name to Open-Meteo; the calendar feature fetches
+  the iCal address you gave it; GitHub features only open pages in your
+  browser.
 - Text-to-speech is Windows SAPI, local (`tts_voice` picks any installed voice).
 
 ## Extend it
@@ -112,8 +119,21 @@ Every action passes `aura/security/policy.py`:
   commands apply.
 - **Weather / briefing** — "remember that my city is Hyderabad" (or set
   `weather_city`); enable "daily briefing" in Settings to hear the date,
-  weather, battery and tasks after the greeting. Weather comes from
-  Open-Meteo (no key; the city name is the only thing sent).
+  calendar, weather, battery and tasks after the greeting. Weather comes
+  from Open-Meteo (no key; the city name is the only thing sent).
+- **Calendar** — every calendar app exposes a private iCal address (Google
+  Calendar: Settings → your calendar → "Secret address in iCal format";
+  Outlook: "Publish calendar" ICS link; iCloud: "Public calendar" link).
+  Say "remember that my calendar link is <that address>" or set
+  `calendar_ics`. No sign-in, no OAuth; recurring events are expanded.
+- **GitHub** — "open this repo on github", "open the current project's
+  pull requests", "open my pull requests", "open my issues" use your
+  project's `origin` remote and GitHub's own pages; no token needed.
+- **Screen** — "what is this error?", "why is this code red?", "summarise
+  this page", "what's on my screen". A screenshot of the active window (or
+  the whole screen) goes to the **local** Ollama model only — never to
+  OpenAI, never stored. Needs a multimodal model such as `gemma3`; turn it
+  off in Settings if you prefer.
 
 ## Data
 

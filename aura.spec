@@ -4,7 +4,8 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dyn
 
 datas = [("assets", "assets"), ("skills", "skills")]
 binaries = []
-hiddenimports = ["win32gui", "win32con", "win32clipboard", "comtypes.client", "pycaw.pycaw"]
+hiddenimports = ["win32gui", "win32con", "win32clipboard", "comtypes.client", "pycaw.pycaw",
+                 "icalendar", "dateutil.rrule", "dateutil.tz", "PIL.ImageGrab"]
 
 # Offline speech: Vosk ships its DLLs and faster-whisper its VAD assets as package data.
 for package in ("vosk", "faster_whisper", "ctranslate2", "tokenizers", "huggingface_hub"):

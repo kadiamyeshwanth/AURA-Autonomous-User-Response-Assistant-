@@ -13,3 +13,5 @@ Send2Trash>=1.8,<2
 PyYAML>=6,<7
 vosk>=0.3.45
 faster-whisper>=1.0,<2
+icalendar>=6,<8
+python-dateutil>=2.9,<3
