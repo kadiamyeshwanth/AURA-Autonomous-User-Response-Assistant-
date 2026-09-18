@@ -42,7 +42,7 @@ class AssistantTests(IsolatedAuraTestCase):
     def test_dry_run_searches_the_web(self):
         result = Assistant(dry_run=True).handle("search Google for Python tutorials")
         self.assertTrue(result.success)
-        self.assertEqual(result.response, "I would search the web for python tutorials.")
+        self.assertEqual(result.response, "I would search the web for Python tutorials.")
 
     def test_understands_natural_voice_search_phrase(self):
         result = Assistant(dry_run=True).handle("AURA, can you search about ice creams")
@@ -52,12 +52,12 @@ class AssistantTests(IsolatedAuraTestCase):
     def test_parses_a_task_command(self):
         intent = IntentParser().parse("add finish AURA to my task list")
         self.assertEqual(intent.name, "ADD_TASK")
-        self.assertEqual(intent.query, "finish aura")
+        self.assertEqual(intent.query, "finish AURA")
 
     def test_parses_rename_with_source_and_destination(self):
         intent = IntentParser().parse("rename C:/notes.txt to ideas.txt")
         self.assertEqual(intent.name, "RENAME_FILE")
-        self.assertEqual(intent.query, "c:/notes.txt")
+        self.assertEqual(intent.query, "C:/notes.txt")
         self.assertEqual(intent.destination, "ideas.txt")
 
 

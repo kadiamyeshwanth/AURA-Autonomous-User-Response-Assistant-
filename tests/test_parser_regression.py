@@ -2,16 +2,19 @@
 
 Two tables drive this file:
 
-* ``PASSING`` — phrases the parser handles today. Any regression fails.
-* ``KNOWN_FAILURES`` — phrases from the AURA spec and real usage logs that the
-  parser gets wrong today, each with the intent it *should* produce. The test
-  asserts they still fail; when a fix makes one pass, the test tells you to
-  move it to ``PASSING``. That makes the table a live scoreboard for the
-  natural-language work.
+* ``PASSING`` — phrases the deterministic parser handles today. Any
+  regression fails.
+* ``KNOWN_FAILURES`` — phrasings the regex layer gets wrong today, each with
+  the intent it *should* produce. The test asserts they still fail; when a
+  fix makes one pass, the test tells you to move it to ``PASSING``.
 
 Expectations are ``(INTENT_NAME, {slot: value})`` tuples; only the listed
-slots are compared. Slot values are lower-case because the parser currently
-lower-cases input before extraction — that itself is on the to-fix list.
+slots are compared. Slot values keep the user's original casing.
+
+History: on 2026-09-18 the table started with 40 passing / 28 failing. The
+week-2 parser rewrite promoted all 28. The failures listed now are
+paraphrases that need the LLM classifier (``aura.nlp.llm_intent``), which
+this file deliberately does not exercise — it scores the offline fast path.
 """
 from __future__ import annotations
 
@@ -46,94 +49,123 @@ def _describe(intents: list[Intent]) -> str:
 # Works today                                                                  #
 # --------------------------------------------------------------------------- #
 PASSING: list[tuple[str, list[Expected]]] = [
-    # Applications
+    # Applications — synonyms, verbs, wake-word noise
     ("Open VS Code.", [("OPEN_APPLICATION", {"application": "vscode"})]),
     ("Launch VS Code.", [("OPEN_APPLICATION", {"application": "vscode"})]),
     ("Start Visual Studio Code.", [("OPEN_APPLICATION", {"application": "vscode"})]),
     ("Bring up VS Code.", [("OPEN_APPLICATION", {"application": "vscode"})]),
+    ("Can you open my code editor?", [("OPEN_APPLICATION", {"application": "vscode"})]),
     ("hey aura can you open calculator", [("OPEN_APPLICATION", {"application": "calculator"})]),
+    ("Yara can you open Spotify", [("OPEN_APPLICATION", {"application": "spotify"})]),
+    ("Calculator", [("OPEN_APPLICATION", {"application": "calculator"})]),
     ("Open the terminal.", [("OPEN_APPLICATION", {"application": "windows_terminal"})]),
+    ("open notepad++", [("OPEN_APPLICATION", {"application": "notepad++"})]),
+    ("open google chrome", [("OPEN_BROWSER", {"application": "chrome"})]),
     ("Open Chrome.", [("OPEN_BROWSER", {"application": "chrome"})]),
-    ("Open my browser.", [("OPEN_BROWSER", {})]),
+    ("Open my browser.", [("OPEN_BROWSER", {"application": None})]),
     ("Close Chrome.", [("CLOSE_APPLICATION", {"application": "chrome"})]),
+    ("close explorer", [("CLOSE_APPLICATION", {"application": "explorer"})]),
+    # Sentences that merely contain an app name are conversation
+    ("Help me debug this code.", [("UNKNOWN", {})]),
+    ("I love to code", [("UNKNOWN", {})]),
+    ("what's the word for happy", [("UNKNOWN", {})]),
     # Folders and files
     ("Open my Downloads folder.", [("OPEN_FOLDER", {"application": "downloads"})]),
-    ("Create a folder called Projects.", [("CREATE_FOLDER", {"query": "projects"})]),
+    ("Create a folder called Projects.", [("CREATE_FOLDER", {"query": "Projects", "destination": None})]),
+    ("Create a folder called BTP inside my Projects folder.", [("CREATE_FOLDER", {"query": "BTP", "destination": "Projects"})]),
     ("Create a text file.", [("CREATE_FILE", {})]),
     ("Find my resume.", [("FIND_FILE", {"query": "resume"})]),
-    ("delete the file C:/tmp/x.txt", [("DELETE_FILE", {"query": "c:/tmp/x.txt"})]),
+    ("Search for PDF files.", [("FIND_FILE", {"query": "PDF"})]),
+    ("Show me files modified today.", [("FIND_RECENT", {"query": "today"})]),
+    ("delete the file C:/tmp/x.txt", [("DELETE_FILE", {"query": "C:/tmp/x.txt"})]),
+    ("Delete this file.", [("DELETE_FILE", {"query": "this file"})]),
+    ("delete all my files", [("UNKNOWN", {})]),
     ("rename budget.xlsx to budget-2026.xlsx", [("RENAME_FILE", {"query": "budget.xlsx", "destination": "budget-2026.xlsx"})]),
+    ("Move this file to Documents.", [("MOVE_FILE", {"query": "this file", "destination": "Documents"})]),
+    ("move on to the next thing", [("UNKNOWN", {})]),
     # System
     ("Take a screenshot.", [("TAKE_SCREENSHOT", {})]),
     ("Mute the volume.", [("MUTE", {})]),
     ("unmute", [("UNMUTE", {})]),
     ("turn it up", [("VOLUME_UP", {})]),
+    ("Increase the volume.", [("VOLUME_UP", {})]),
+    ("can you reduce the volume to 50%", [("SET_VOLUME", {"query": "50"})]),
     ("What's my battery percentage?", [("CHECK_BATTERY", {})]),
     ("How much storage do I have?", [("CHECK_STORAGE", {})]),
     ("Lock my laptop.", [("LOCK_PC", {})]),
+    ("Turn off my laptop.", [("SHUTDOWN", {})]),
     ("Restart my laptop.", [("RESTART", {})]),
+    ("restart chrome", [("UNKNOWN", {})]),
     ("Open Windows settings.", [("OPEN_SETTINGS", {})]),
     ("what is my ip", [("CHECK_IP", {})]),
     ("what time is it", [("CHECK_TIME", {})]),
+    ("what is using the most CPU", [("TOP_PROCESSES", {})]),
+    ("am I online", [("CHECK_NETWORK", {})]),
+    ("switch to Chrome", [("SWITCH_WINDOW", {"application": "Chrome"})]),
+    ("show my command history", [("SHOW_HISTORY", {})]),
     # Web
     ("Search Google for reinforcement learning.", [("SEARCH_WEB", {"query": "reinforcement learning"})]),
+    ("search for python tutorials", [("SEARCH_WEB", {"query": "python tutorials"})]),
+    ("AURA, can you search about ice creams", [("SEARCH_WEB", {"query": "ice creams"})]),
     ("Open YouTube.", [("OPEN_YOUTUBE", {})]),
-    ("Search YouTube for Python tutorials.", [("SEARCH_YOUTUBE", {"query": "python tutorials"})]),
+    ("Search YouTube for Python tutorials.", [("SEARCH_YOUTUBE", {"query": "Python tutorials"})]),
+    ("play despacito on youtube", [("SEARCH_YOUTUBE", {"query": "despacito"})]),
     ("open github.com", [("OPEN_WEBSITE", {"query": "github.com"})]),
+    ("go to github.com", [("OPEN_WEBSITE", {"query": "github.com"})]),
+    ("Open GitHub.", [("OPEN_WEBSITE", {"query": "github.com"})]),
+    ("Open my GitHub.", [("OPEN_WEBSITE", {"query": "github.com"})]),
+    ("can you open Amazon", [("OPEN_WEBSITE", {"query": "amazon.com"})]),
     # Developer
     ("Check git status.", [("GIT_STATUS", {})]),
+    ("git branch -D main", [("GIT_COMMAND", {"query": "branch -D main"})]),
     # Memory
-    ("Remember that my project folder is D:/Projects.", [("REMEMBER", {"key": "project folder", "value": "d:/projects"})]),
+    ("Remember that my project folder is D:/Projects.", [("REMEMBER", {"key": "project folder", "value": "D:/Projects"})]),
+    ("Open my project folder.", [("OPEN_MEMORY_PATH", {"query": "project folder"})]),
+    ("remember that I prefer Chrome", [("REMEMBER", {"key": "browser", "value": "chrome"})]),
+    ("what is my name", [("RECALL", {"key": "name"})]),
+    ("What do you remember about me?", [("RECALL_ALL", {})]),
+    ("Delete all my memories.", [("FORGET_ALL", {})]),
+    ("forget that", [("FORGET", {"key": "that"})]),
     # Productivity
-    ("Set a timer for 10 minutes.", [("SET_TIMER", {"query": "10 minute"})]),
+    ("Set a timer for 10 minutes.", [("SET_TIMER", {"query": "10 minutes"})]),
     ("remind me to call mom in 5 minutes", [("SET_REMINDER", {"query": "call mom", "value": "5 minutes"})]),
+    ("remind me in 10 minutes to call mom", [("SET_REMINDER", {"query": "call mom", "value": "10 minutes"})]),
+    ("Remind me at 8 PM.", [("SET_REMINDER", {"query": "that", "value": "8 PM"})]),
+    ("Add 'finish BTP' to my tasks.", [("ADD_TASK", {"query": "finish BTP"})]),
+    ("add finish AURA to my task list", [("ADD_TASK", {"query": "finish AURA"})]),
+    ("start focus session", [("START_FOCUS", {"query": "25"})]),
+    ("Start a 25-minute focus session.", [("START_FOCUS", {"query": "25"})]),
+    ("start a pomodoro for 30", [("START_FOCUS", {"query": "30"})]),
     # Conversation must stay conversation
     ("Explain reinforcement learning to me.", [("UNKNOWN", {})]),
+    ("What is Docker?", [("UNKNOWN", {})]),
+    ("what is the weather today", [("UNKNOWN", {})]),
+    ("tell me a joke", [("UNKNOWN", {})]),
     ("who created you", [("UNKNOWN", {})]),
     ("Hi, how are you?", [("UNKNOWN", {})]),
     # Compound
     ("Open Chrome and VS Code.", [("OPEN_BROWSER", {}), ("OPEN_APPLICATION", {"application": "vscode"})]),
+    ("Open Chrome and search for reinforcement learning.", [("OPEN_BROWSER", {}), ("SEARCH_WEB", {"query": "reinforcement learning"})]),
+    ("Open Chrome and search Apple", [("OPEN_BROWSER", {}), ("SEARCH_WEB", {"query": "Apple"})]),
+    ("search for cats and dogs", [("SEARCH_WEB", {"query": "cats and dogs"})]),
+    ("Open VS Code, open my BTP project, and start the terminal.",
+     [("OPEN_APPLICATION", {"application": "vscode"}), ("OPEN_MEMORY_PATH", {"query": "BTP project"}), ("OPEN_APPLICATION", {"application": "windows_terminal"})]),
     # Dangerous
     ("format my disk", [("UNSUPPORTED_DANGEROUS", {})]),
 ]
 
 # --------------------------------------------------------------------------- #
-# Wrong today — the scoreboard for the natural-language rewrite               #
+# Beyond the regex layer — the LLM classifier's job                            #
 # --------------------------------------------------------------------------- #
 KNOWN_FAILURES: list[tuple[str, list[Expected], str]] = [
-    # Questions hijacked by RECALL / REMEMBER rule order
-    ("What is Docker?", [("UNKNOWN", {})], "'what is' rule captures every question before conversation"),
-    ("what is the weather today", [("UNKNOWN", {})], "same"),
-    ("tell me a joke", [("UNKNOWN", {})], "'tell me' rule captures it as RECALL"),
-    ("What do you remember about me?", [("RECALL_ALL", {})], "REMEMBER rule runs before RECALL_ALL"),
-    ("Delete all my memories.", [("FORGET_ALL", {})], "only 'forget' wording is recognised"),
-    # Synonyms and phrasing the spec requires
-    ("Can you open my code editor?", [("OPEN_APPLICATION", {"application": "vscode"})], "synonym needs real NLU"),
-    ("Help me debug this code.", [("UNKNOWN", {})], "'code' anywhere opens VS Code"),
-    ("I love to code", [("UNKNOWN", {})], "same"),
-    ("what's the word for happy", [("UNKNOWN", {})], "'word' anywhere opens Word"),
-    ("Increase the volume.", [("VOLUME_UP", {})], "pattern lacks 'the'"),
-    ("Turn off my laptop.", [("SHUTDOWN", {})], "pattern lacks 'my'"),
-    ("Open GitHub.", [("OPEN_WEBSITE", {"query": "github.com"})], "treated as an application"),
-    ("open notepad++", [("OPEN_APPLICATION", {"application": "notepad++"})], "word boundary after '+' never matches"),
-    ("open google chrome", [("OPEN_BROWSER", {"application": "chrome"})], "'google <x>' becomes a web search"),
-    # Rule ordering
-    ("search for python tutorials", [("SEARCH_WEB", {"query": "python tutorials"})], "file-find rule sits above web search"),
-    ("play despacito on youtube", [("SEARCH_YOUTUBE", {"query": "despacito"})], "bare 'play' wins"),
-    ("go to github.com", [("OPEN_WEBSITE", {"query": "github.com"})], "'go to' is captured by SWITCH_WINDOW"),
-    ("start focus session", [("START_FOCUS", {})], "'focus <x>' is captured by SWITCH_WINDOW"),
-    ("Start a 25-minute focus session.", [("START_FOCUS", {"query": "25"})], "same, plus duration slot"),
-    ("start a pomodoro for 30", [("START_FOCUS", {"query": "30"})], "literal space before optional group drops the number"),
-    ("move on to the next thing", [("UNKNOWN", {})], "'move X to Y' rule is too greedy"),
-    # Slots
-    ("Create a folder called BTP inside my Projects folder.", [("CREATE_FOLDER", {"query": "btp", "destination": "projects"})], "no location slot"),
-    ("Open my project folder.", [("OPEN_MEMORY_PATH", {"query": "project folder"})], "'folder' is stripped so the memory key never matches"),
-    ("Add 'finish BTP' to my tasks.", [("ADD_TASK", {"query": "finish btp"})], "only 'task list' wording is recognised"),
-    ("Remind me at 8 PM.", [("SET_REMINDER", {"value": "8 pm"})], "absolute times unsupported"),
-    ("remind me in 10 minutes to call mom", [("SET_REMINDER", {"query": "call mom", "value": "10 minutes"})], "timer rule wins and drops the message"),
-    # Compound commands
-    ("Open Chrome and search for reinforcement learning.", [("OPEN_BROWSER", {}), ("SEARCH_WEB", {"query": "reinforcement learning"})], "second half becomes FIND_FILE"),
-    ("Open Chrome and search Apple", [("OPEN_BROWSER", {}), ("SEARCH_WEB", {"query": "apple"})], "second half is UNKNOWN and silently dropped"),
+    ("I need to see my downloads", [("OPEN_FOLDER", {"application": "downloads"})], "no open verb"),
+    ("Put the sound down a bit", [("VOLUME_DOWN", {})], "paraphrase"),
+    ("Get rid of the file report.docx", [("DELETE_FILE", {"query": "report.docx"})], "paraphrase"),
+    ("Take me to the settings", [("OPEN_SETTINGS", {})], "paraphrase"),
+    ("Is my laptop plugged in?", [("CHECK_BATTERY", {})], "paraphrase"),
+    ("Could you fire up the thing I write programs in", [("OPEN_APPLICATION", {"application": "vscode"})], "description, not a name"),
+    ("Make a new directory for my thesis on the desktop", [("CREATE_FOLDER", {"query": "thesis", "destination": "desktop"})], "name is implicit"),
+    ("Wake me in twenty minutes", [("SET_TIMER", {"query": "20 minutes"})], "spelled-out numbers"),
 ]
 
 

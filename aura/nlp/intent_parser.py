@@ -4,46 +4,68 @@ import re
 
 from aura.core.models import Intent
 
+_I = re.IGNORECASE
+
 
 class IntentParser:
-    """Natural-language to structured-intent mapper.
+    """Deterministic natural-language → Intent mapper.
 
-    Rules are checked top-to-bottom; the first match wins.
-    Every rule is a deterministic regex so results are fast and predictable.
-    Replace this class with an NLU provider (Rasa, LLM function-calling, etc.)
-    without touching anything else.
+    Design rules, in priority order:
+
+    1. **Never destroy information.** Matching is case-insensitive, but slots
+       (search queries, file names, memory values) are taken from the user's
+       original text so ``D:/Projects`` and ``finish BTP`` keep their casing.
+    2. **Specific before generic.** Rules are grouped by how unambiguous they
+       are; an explicit "search YouTube for …" is checked long before the
+       bare word "play", and a known application only fires when the user
+       used an action verb ("open VS Code"), never because a sentence
+       happened to contain "code".
+    3. **Questions are conversation.** Anything shaped like a question that
+       isn't about AURA's own state (battery, time, memories, …) falls
+       through to ``UNKNOWN`` so the conversation layer answers it.
+    4. **Compound commands split only when every part is actionable.**
+       "open chrome and vs code" becomes two intents; "search for cats and
+       dogs" stays one search.
+
+    This class is the fast, offline path. An optional LLM classifier handles
+    what it cannot (see ``aura.nlp.llm_intent``).
     """
 
     # ------------------------------------------------------------------ #
-    # Application name → executable / shortcut key                        #
+    # Vocabulary                                                           #
     # ------------------------------------------------------------------ #
+
     _APPLICATIONS: dict[str, str] = {
         # System tools
         "calculator": "calculator",
         "calc": "calculator",
-        "notepad": "notepad",
         "notepad++": "notepad++",
+        "notepad": "notepad",
         "file explorer": "file_explorer",
         "explorer": "file_explorer",
         "command prompt": "command_prompt",
         "cmd": "command_prompt",
         "powershell": "powershell",
-        "terminal": "windows_terminal",
         "windows terminal": "windows_terminal",
+        "terminal": "windows_terminal",
         "task manager": "task_manager",
-        # Browsers
-        "chrome": "chrome",
+        # Browsers (also handled by the browser rule; kept for "close chrome")
         "google chrome": "chrome",
-        "edge": "edge",
+        "chrome": "chrome",
         "microsoft edge": "edge",
+        "edge": "edge",
         "firefox": "firefox",
         "brave": "brave",
         "opera": "opera",
         # Dev tools
+        "visual studio code": "vscode",
         "vs code": "vscode",
         "vscode": "vscode",
-        "visual studio code": "vscode",
         "code": "vscode",
+        "code editor": "vscode",
+        "editor": "vscode",
+        "ide": "vscode",
+        "text editor": "notepad",
         "visual studio": "visual_studio",
         "pycharm": "pycharm",
         "intellij": "intellij",
@@ -54,8 +76,8 @@ class IntentParser:
         # Communication
         "discord": "discord",
         "slack": "slack",
-        "teams": "teams",
         "microsoft teams": "teams",
+        "teams": "teams",
         "telegram": "telegram",
         "whatsapp": "whatsapp",
         "zoom": "zoom",
@@ -63,19 +85,17 @@ class IntentParser:
         "spotify": "spotify",
         "vlc": "vlc",
         "media player": "windows_media_player",
-        "netflix": "netflix",
         # Productivity
-        "word": "word",
         "microsoft word": "word",
-        "excel": "excel",
+        "word": "word",
         "microsoft excel": "excel",
+        "excel": "excel",
         "powerpoint": "powerpoint",
         "onenote": "onenote",
         "outlook": "outlook",
         "notion": "notion",
         "obsidian": "obsidian",
         # System
-        "settings": "windows_settings",
         "control panel": "control_panel",
         "paint": "paint",
         "snipping tool": "snipping_tool",
@@ -84,254 +104,471 @@ class IntentParser:
         "store": "windows_store",
     }
 
-    # Compound connectors that indicate a multi-command sentence
-    _COMPOUND_RE = re.compile(r"\b(and|then|also|after that|,)\b", re.I)
+    _BROWSERS: dict[str, str] = {
+        "google chrome": "chrome", "chrome": "chrome",
+        "microsoft edge": "edge", "edge": "edge",
+        "firefox": "firefox", "brave": "brave", "opera": "opera",
+    }
+
+    # Well-known sites so "open GitHub" is a website, not an app search.
+    _SITES: dict[str, str] = {
+        "github": "github.com",
+        "gmail": "mail.google.com",
+        "google drive": "drive.google.com",
+        "drive": "drive.google.com",
+        "google maps": "maps.google.com",
+        "maps": "maps.google.com",
+        "stack overflow": "stackoverflow.com",
+        "stackoverflow": "stackoverflow.com",
+        "reddit": "reddit.com",
+        "twitter": "x.com",
+        "linkedin": "linkedin.com",
+        "chatgpt": "chatgpt.com",
+        "netflix": "netflix.com",
+        "amazon": "amazon.com",
+        "wikipedia": "wikipedia.org",
+        "whatsapp web": "web.whatsapp.com",
+    }
+
+    _FOLDERS = ("downloads", "documents", "desktop", "pictures", "music", "videos", "onedrive", "appdata")
+
+    _OPEN_VERBS = r"(?:open|launch|start|run|bring up|fire up|boot up|open up|pull up)"
+    _DURATION = r"(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)"
+    _CLOCK = r"(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?|noon|midnight)"
+    _FILE_LIKE = re.compile(r"[\\/]|\.\w{1,5}$|^(?:this|that|it|the file|this file|that file|the folder|this folder|that folder)$", _I)
+    _FILE_CUES = re.compile(
+        r"\b(?:files?|folders?|directory|documents?|pdfs?|docx?|xlsx?|pptx?|txt|csv|png|jpe?g|mp[34]|zip|exe|"
+        r"spreadsheet|presentation|photo|picture|image|video|screenshot)\b", _I)
+    _WEB_CUES = re.compile(r"\b(?:google|the web|the internet|online|web)\b", _I)
+
+    # Words that look like memory keys but belong to system queries.
+    _NOT_A_MEMORY_KEY = re.compile(
+        r"\b(?:time|date|battery|storage|version|clipboard|ip|ip address|internet|wifi|wi-fi|cpu|ram|memory|"
+        r"resources|tasks?|todo|to-do|history|memories|workflows|skills)\b", _I)
+
+    _SPLIT = re.compile(r"\s*,\s*|\s+and then\s+|\s+and\s+|\s+then\s+|\s+also\s+|\s+after that\s+", _I)
+
+    # ------------------------------------------------------------------ #
+    # Public API                                                           #
+    # ------------------------------------------------------------------ #
 
     def parse(self, text: str) -> Intent:
         """Parse a single utterance into the most specific Intent."""
-        n = self._normalise(text)
-        return self._classify(n)
+        return self._classify(self._clean(text))
 
     def parse_multiple(self, text: str) -> list[Intent]:
-        """Split compound commands and return one Intent per sub-command.
+        """Split compound commands into one Intent per actionable part.
 
-        Example: "open chrome and vs code" → [OPEN_BROWSER, OPEN_APPLICATION]
-        Falls back to [self.parse(text)] when no compound structure is found.
+        The utterance is split on and/then/also/commas. If *every* part maps
+        to a real intent the parts are returned in order; otherwise the whole
+        utterance is parsed as one command so "search for cats and dogs" is
+        not chopped in half.
         """
-        n = self._normalise(text)
-        # Only split on connectors that are NOT inside quotes
-        parts = self._split_compound(n)
-        if len(parts) <= 1:
-            return [self._classify(n)]
-        intents: list[Intent] = []
-        for part in parts:
-            part = part.strip()
-            if part:
-                intents.append(self._classify(part))
-        # Drop UNKNOWN intents that follow real ones (likely connector noise)
-        real = [i for i in intents if i.name != "UNKNOWN"]
-        return real if real else [self._classify(n)]
+        cleaned = self._clean(text)
+        parts = [self._clean(p) for p in self._SPLIT.split(cleaned)]
+        parts = [p for p in parts if p]
+        if len(parts) > 1:
+            intents = [self._classify(p) for p in parts]
+            if all(i.name != "UNKNOWN" for i in intents):
+                return intents
+        return [self._classify(cleaned)]
 
     # ------------------------------------------------------------------ #
-    # Private helpers                                                       #
+    # Normalisation                                                        #
     # ------------------------------------------------------------------ #
 
-    @staticmethod
-    def _normalise(text: str) -> str:
-        n = re.sub(r"\s+", " ", text.lower()).strip(" .?!")
-        # Strip common preambles
-        n = re.sub(r"^(?:aura[,. ]+)?(?:can you |could you |please |would you |hey |ok |okay )?", "", n)
-        n = re.sub(r"^(?:and |then |also )", "", n)
-        return n
+    _PREAMBLE = re.compile(
+        r"^(?:(?:hey|hi|hello|ok|okay|yo)[,!. ]+)?"
+        r"(?:(?:aura|ara|ora|yara|hara|aaram|aurora|oro)[,!. ]+)?"
+        r"(?:(?:can|could|would|will) you (?:please )?|please |i want you to |i need you to |i'd like you to |go ahead and )*"
+        r"(?:(?:and|then|also|now|next)\s+)?",
+        _I,
+    )
 
-    @staticmethod
-    def _split_compound(text: str) -> list[str]:
-        """Split on 'and', 'then', 'also', ',' but only at top level."""
-        return re.split(r"\s*(?:,\s*|\band\b|\bthen\b|\balso\b|\bafter that\b)\s*", text)
+    @classmethod
+    def _clean(cls, text: str) -> str:
+        """Collapse whitespace, drop trailing punctuation and wake-word preambles.
 
-    def _classify(self, n: str) -> Intent:  # noqa: C901  (long but readable)
-        # ---- Memory ----
-        if re.search(r"\b(?:show|list) (?:my |available )?(?:workflows|skills|automations)\b", n):
-            return Intent("LIST_WORKFLOWS")
-        if re.search(r"\b(?:show|open|read|list) (?:my )?(?:command |action )?history\b", n):
-            return Intent("SHOW_HISTORY")
-        m = re.search(r"(?:remember|note|store|save) (?:that )?(?:my )?(.+)", n)
-        if m:
-            # Extract key=value if present: "remember that my name is Kadia"
-            kv = re.match(r"(.+?)\s+(?:is|=|:)\s+(.+)", m.group(1))
-            if kv:
-                return Intent("REMEMBER", query=m.group(1), key=kv.group(1).strip(), value=kv.group(2).strip())
-            return Intent("REMEMBER", query=m.group(1))
+        Casing is preserved: this is the text slots are extracted from.
+        """
+        t = re.sub(r"\s+", " ", text).strip().strip(" .?!,")
+        t = cls._PREAMBLE.sub("", t, count=1).strip()
+        return t.strip(" .?!,")
 
-        if re.search(r"\bforget\b", n):
-            if re.search(r"(?:everything|all|all memories)", n):
-                return Intent("FORGET_ALL")
-            m2 = re.search(r"forget (?:about )?(?:my )?(.+)", n)
-            return Intent("FORGET", key=m2.group(1).strip() if m2 else None)
+    # ------------------------------------------------------------------ #
+    # Classification                                                       #
+    # ------------------------------------------------------------------ #
 
-        if re.search(r"what do you (?:know|remember) about|show (?:me )?(?:my )?memories|list (?:my )?memories", n):
-            return Intent("RECALL_ALL")
-
-        m = re.search(r"(?:recall|what is|tell me|do you know) (?:my )?(?:what )?(?:is )?(?:my )?(.+)", n)
-        if m and not re.search(r"\b(time|date|battery|storage|name|version|clipboard|ip|internet|wifi|wi-fi|cpu|ram|memory|resources)\b", m.group(1)):
-            return Intent("RECALL", key=m.group(1).strip())
-
-        # ---- System risk ----
-        if re.search(r"\b(format|wipe|erase)\b.{0,30}\b(disk|drive|computer|pc)\b", n):
-            return Intent("UNSUPPORTED_DANGEROUS")
-        if re.search(r"\b(shut ?down|power off|turn off(?: the)? (?:laptop|pc|computer))\b", n):
-            return Intent("SHUTDOWN")
-        if re.search(r"\b(restart|reboot)\b", n):
-            return Intent("RESTART")
-        if re.search(r"\block(?: the)? (?:laptop|pc|computer|screen|my computer)?\b", n):
-            return Intent("LOCK_PC")
-        if re.search(r"\bsign out\b|\blog ?out\b", n):
-            return Intent("SIGN_OUT")
-        if re.search(r"\bopen(?: windows)? settings\b|\bsettings\b", n):
-            return Intent("OPEN_SETTINGS")
-
-        # ---- Battery / Storage / Time ----
-        if re.search(r"\b(?:what(?:'s| is) in|read|show) (?:my |the )?clipboard\b", n):
-            return Intent("READ_CLIPBOARD")
-        if re.search(r"\b(?:am i|are we) (?:online|connected)|\b(?:internet|wifi|wi-fi) (?:status|connection)\b", n):
-            return Intent("CHECK_NETWORK")
-        if re.search(r"\b(?:what(?:'s| is) )?(?:my )?(?:ip|ip address)\b", n):
-            return Intent("CHECK_IP")
-        if re.search(r"\b(?:what(?:'s| is) using|top|highest) (?:the )?(?:most )?(?:cpu|ram|memory|resources)\b", n):
-            return Intent("TOP_PROCESSES")
-        switch_m = re.search(r"\b(?:switch to|go to|focus)\s+(.+)$", n)
-        if switch_m and not re.search(r"\b(downloads|documents|desktop|pictures|music|videos)\b", switch_m.group(1)):
-            return Intent("SWITCH_WINDOW", application=switch_m.group(1).strip())
-        if re.search(r"\b(battery|charge|charging)\b", n):
-            return Intent("CHECK_BATTERY")
-        if re.search(r"\b(storage|disk space|free space|hard drive)\b", n):
-            return Intent("CHECK_STORAGE")
-        if re.search(r"\bwhat(?:'s| is)(?: the)? (?:time|date|day)\b|what time is it\b|current (?:time|date)\b", n):
-            return Intent("CHECK_TIME")
-
-        # ---- Screenshot ----
-        if re.search(r"\b(take|capture|grab|snap)\b.{0,15}\b(screenshot|screen shot|screen)\b", n):
-            return Intent("TAKE_SCREENSHOT")
-
-        # ---- Volume / Media ----
-        if re.search(r"\bmute\b", n):
-            return Intent("MUTE")
-        if re.search(r"\bunmute\b", n):
-            return Intent("UNMUTE")
-        vol_set = re.search(r"(?:set|change) (?:the )?volume (?:to )?(\d+)", n)
-        if vol_set:
-            return Intent("SET_VOLUME", query=vol_set.group(1))
-        if re.search(r"\b(volume up|increase volume|louder|turn (?:it |the volume )?up)\b", n):
-            return Intent("VOLUME_UP")
-        if re.search(r"\b(volume down|decrease volume|quieter|lower (?:the )?volume|turn (?:it |the volume )?down)\b", n):
-            return Intent("VOLUME_DOWN")
-        if re.search(r"\b(play|resume)\b.{0,20}\b(music|song|track|spotify)\b|\bplay\b", n):
-            return Intent("MEDIA_PLAY")
-        if re.search(r"\b(pause|stop)\b.{0,20}\b(music|song|track|spotify)\b|\bpause\b", n):
-            return Intent("MEDIA_PAUSE")
-        if re.search(r"\bnext (?:song|track|music)\b|\bskip\b", n):
-            return Intent("MEDIA_NEXT")
-        if re.search(r"\bprevious (?:song|track|music)\b|\bback\b.{0,10}\bsong\b", n):
-            return Intent("MEDIA_PREV")
-
-        # ---- Close application ----
-        close_m = re.search(r"\b(?:close|quit|exit|kill)\b\s+(?:my )?(.+)", n)
-        if close_m:
-            return Intent("CLOSE_APPLICATION", application=close_m.group(1).strip())
-
-        # ---- Timer / Reminder ----
-        timer_m = re.search(
-            r"(?:set (?:a )?timer|timer|remind me|alarm)(?: for)?\s+"
-            r"(?:in\s+)?(\d+)\s*(second|minute|min|hour|hr)s?",
-            n,
-        )
-        if timer_m:
-            return Intent("SET_TIMER", query=f"{timer_m.group(1)} {timer_m.group(2)}")
-        reminder_m = re.search(r"remind me (?:to |that )?(.+?) (?:at|in) (.+)", n)
-        if reminder_m:
-            return Intent("SET_REMINDER", query=reminder_m.group(1), value=reminder_m.group(2))
-
-        # ---- File operations ----
-        if re.search(r"\b(create|make|new)\b.{0,10}\b(folder|directory)\b", n):
-            folder_m = re.search(r"(?:folder|directory)(?: called| named)?\s+[\"']?([^\"'\n]+)[\"']?", n)
-            name = folder_m.group(1).strip() if folder_m else None
-            return Intent("CREATE_FOLDER", query=name)
-        if re.search(r"\b(create|make|new)\b.{0,10}\b(file|text file|document)\b", n):
-            file_m = re.search(r"(?:file|document)(?: called| named)?\s+[\"']?([^\"'\n]+)[\"']?", n)
-            return Intent("CREATE_FILE", query=file_m.group(1).strip() if file_m else None)
-        find_m = re.search(r"\b(?:find|search for|locate|where is)\b\s+(?:my |the )?(.+?)(?:\s+file)?\s*$", n)
-        if find_m and not re.search(r"\b(google|youtube|web|online)\b", n):
-            return Intent("FIND_FILE", query=find_m.group(1).strip())
-        delete_m = re.search(r"\b(?:delete|remove)\s+(?:the )?(?:file|folder)\s+(?:at )?(.+)$", n)
-        if delete_m:
-            return Intent("DELETE_FILE", query=delete_m.group(1).strip())
-        rename_m = re.search(r"\brename\s+(.+?)\s+to\s+(.+)$", n)
-        if rename_m:
-            return Intent("RENAME_FILE", query=rename_m.group(1).strip(), destination=rename_m.group(2).strip())
-        move_m = re.search(r"\bmove\s+(.+?)\s+to\s+(.+)$", n)
-        if move_m:
-            return Intent("MOVE_FILE", query=move_m.group(1).strip(), destination=move_m.group(2).strip())
-
-        # ---- Developer tools ----
-        if re.search(r"\bgit status\b", n):
-            return Intent("GIT_STATUS")
-        if re.search(r"\bgit (?:pull|push|commit|log|branch)\b", n):
-            git_m = re.search(r"git (.+)", n)
-            return Intent("GIT_COMMAND", query=git_m.group(1).strip() if git_m else None)
-        if re.search(r"\brun (?:the )?(?:tests?|unittest|pytest)\b", n):
-            return Intent("RUN_TESTS")
-        if re.search(r"\bstart (?:the )?(?:dev )?server\b|\bnpm (?:run )?(?:dev|start)\b", n):
-            return Intent("START_DEV_SERVER")
-
-        # ---- Productivity ----
-        focus_m = re.search(r"(?:start|begin) (?:a )?(?:pomodoro|focus|work) (?:session|timer|mode)?(?:\s+for\s+(\d+))?", n)
-        if focus_m:
-            return Intent("START_FOCUS", query=focus_m.group(1) or "25")
-        add_task_m = re.search(r"(?:add|put)\s+(.+?)\s+(?:to|on)\s+(?:my )?(?:todo|to-do|task) list$", n)
-        if add_task_m:
-            return Intent("ADD_TASK", query=add_task_m.group(1).strip())
-        if re.search(r"\b(?:show|list|read)\s+(?:my )?(?:todo|to-do|task)s?\b", n):
-            return Intent("LIST_TASKS")
-        if re.search(r"\b(?:clear|delete)\s+(?:my )?(?:todo|to-do|task)s?\b", n):
-            return Intent("CLEAR_TASKS")
-
-        # ---- YouTube ----
-        if "youtube" in n:
-            yt_search = re.search(r"(?:search(?: youtube)? (?:for|about)?|find) (.+)", n)
-            if yt_search:
-                query = yt_search.group(1).replace("youtube", "").strip(" .?!")
-                query = re.sub(r"^open (?:and )?search(?: (?:for|about))? ?", "", query)
-                if query and query not in {"open", "and search"}:
-                    return Intent("SEARCH_YOUTUBE", query=query)
-            if re.search(r"\b(open|launch|start|find|bring up)\b.*youtube", n):
-                return Intent("OPEN_YOUTUBE")
-
-        # ---- Website ----
-        site = re.search(r"\b(?:open|go to|visit)\s+([a-z0-9-]+\.(?:com|org|net|io|in|ai|dev|co))(?:\b|/)", n)
-        if site:
-            return Intent("OPEN_WEBSITE", query=site.group(1))
-
-        # ---- Web search ----
-        search = re.search(
-            r"(?:search(?: google| the web)? (?:for|about)|look up|find (?:on google|online|on the web)|google) (.+)",
-            n,
-        )
-        if search:
-            query = re.sub(r"^(?:for|about) ", "", search.group(1)).strip(" .?!")
-            return Intent("SEARCH_WEB", query=query)
-
-        # ---- Browser open ----
-        if re.search(r"\b(open|launch|start|bring up)\b.*\b(chrome|browser|google|edge|firefox|brave)\b", n):
-            browser_m = re.search(r"\b(chrome|edge|firefox|brave)\b", n)
-            return Intent("OPEN_BROWSER", application=browser_m.group(1) if browser_m else "chrome")
-
-        # ---- Folders ----
-        folder_open = re.search(
-            r"\b(open|show|take me to|go to)\b.{0,20}\b(downloads|documents|desktop|pictures|music|videos|onedrive|appdata)\b",
-            n,
-        )
-        if folder_open:
-            folder = next(
-                name
-                for name in ("downloads", "documents", "desktop", "pictures", "music", "videos", "onedrive", "appdata")
-                if name in n
-            )
-            return Intent("OPEN_FOLDER", application=folder)
-
-        # ---- Open my [memory-stored path] ----
-        my_path_m = re.search(r"\bopen my (.+?)(?:\s+folder)?\s*$", n)
-        if my_path_m:
-            return Intent("OPEN_MEMORY_PATH", query=my_path_m.group(1).strip())
-
-        # ---- Known applications ----
-        for phrase, app_key in self._APPLICATIONS.items():
-            if re.search(rf"\b{re.escape(phrase)}\b", n):
-                if re.search(r"\b(open|launch|start|run|bring up)\b", n) or phrase in n:
-                    return Intent("OPEN_APPLICATION", application=app_key)
-
-        # ---- Generic open ----
-        generic_app = re.search(r"\b(?:open|launch|start|run|bring up)\s+(?:my )?(.+)", n)
-        if generic_app:
-            return Intent("OPEN_APPLICATION", application=generic_app.group(1).strip(" .?!"))
-
+    def _classify(self, t: str) -> Intent:
+        if not t:
+            return Intent("UNKNOWN")
+        for rule in (
+            self._match_dangerous,
+            self._match_meta,
+            self._match_memory_management,
+            self._match_system_queries,
+            self._match_system_control,
+            self._match_volume,
+            self._match_productivity,
+            self._match_web,
+            self._match_media,
+            self._match_browser,
+            self._match_folders,
+            self._match_files,
+            self._match_developer,
+            self._match_close,
+            self._match_recall,
+            self._match_window,
+            self._match_memory_path,
+            self._match_applications,
+            self._match_generic_open,
+        ):
+            intent = rule(t)
+            if intent is not None:
+                return intent
         return Intent("UNKNOWN")
+
+    # ---- helpers ---------------------------------------------------------
+
+    @staticmethod
+    def _s(pattern: str, text: str) -> re.Match[str] | None:
+        return re.search(pattern, text, _I)
+
+    @staticmethod
+    def _strip(value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().strip("\"'").strip(" .?!,")
+        return value or None
+
+    # ---- 1. dangerous ----------------------------------------------------
+
+    def _match_dangerous(self, t: str) -> Intent | None:
+        if self._s(r"\b(?:format|wipe|erase)\b.{0,30}\b(?:disk|drive|computer|pc|laptop|ssd|hard drive)\b", t):
+            return Intent("UNSUPPORTED_DANGEROUS")
+        return None
+
+    # ---- 2. meta ---------------------------------------------------------
+
+    def _match_meta(self, t: str) -> Intent | None:
+        if self._s(r"\b(?:show|list|what are)\b.{0,10}\b(?:workflows|skills|automations)\b", t):
+            return Intent("LIST_WORKFLOWS")
+        if self._s(r"\b(?:show|open|read|list)\b.{0,10}\b(?:command |action )?history\b", t):
+            return Intent("SHOW_HISTORY")
+        return None
+
+    # ---- 3. memory management --------------------------------------------
+
+    def _match_memory_management(self, t: str) -> Intent | None:
+        if self._s(r"what do you (?:know|remember) about me|what do you remember\b|(?:show|list)(?: me)?(?: my| all)?(?: stored)? memories|what have you (?:stored|remembered|saved)", t):
+            return Intent("RECALL_ALL")
+        if self._s(r"\bforget (?:everything|all|all memories|all my memories|everything about me)\b|\b(?:delete|clear|erase|wipe|remove) (?:all )?(?:of )?(?:my |your )?memories\b", t):
+            return Intent("FORGET_ALL")
+        m = self._s(r"^forget (?:about )?(?:my |the )?(.+)$", t)
+        if m:
+            return Intent("FORGET", key=self._strip(m.group(1)))
+        m = self._s(r"^(?:remember|note|store|save|keep in mind)(?: that)?(?: my)? (.+)$", t)
+        if m:
+            body = m.group(1)
+            pref = self._s(r"^i (?:prefer|like|use|always use) (.+)$", body)
+            if pref:
+                value = self._strip(pref.group(1)) or ""
+                if value.lower() in self._BROWSERS:
+                    return Intent("REMEMBER", query=body, key="browser", value=self._BROWSERS[value.lower()])
+                return Intent("REMEMBER", query=body, key=f"preference: {value}", value=value)
+            kv = self._s(r"^(.+?)\s+(?:is|are|=|:)\s+(.+)$", body)
+            if kv:
+                return Intent("REMEMBER", query=body, key=self._strip(kv.group(1)), value=self._strip(kv.group(2)))
+            return Intent("REMEMBER", query=body)
+        return None
+
+    # ---- 4. system queries (read-only) ------------------------------------
+
+    def _match_system_queries(self, t: str) -> Intent | None:
+        if self._s(r"\b(?:what(?:'s| is) (?:in|on)|read|show|check)\b.{0,6}\bclipboard\b|^clipboard$", t):
+            return Intent("READ_CLIPBOARD")
+        if self._s(r"\b(?:am i|are we) (?:online|connected|on wifi|on the internet)|\b(?:internet|wifi|wi-fi|network) (?:status|connection|connected|working)\b|\bis the (?:internet|wifi|wi-fi|network) (?:working|up|on|down|connected)\b", t):
+            return Intent("CHECK_NETWORK")
+        if self._s(r"\b(?:what(?:'s| is)|show|check)\b.{0,6}\b(?:my )?ip(?: address)?\b|^ip address$|^my ip$", t):
+            return Intent("CHECK_IP")
+        if self._s(r"(?:what(?:'s| is) (?:using|eating|hogging|taking)|\btop|\bhighest|\bmost)\b.{0,15}\b(?:cpu|ram|memory|resources)\b", t):
+            return Intent("TOP_PROCESSES")
+        if self._s(r"\b(?:battery|charging|charge level)\b", t):
+            return Intent("CHECK_BATTERY")
+        if self._s(r"\b(?:storage|disk space|free space|space left|hard drive space)\b", t):
+            return Intent("CHECK_STORAGE")
+        if self._s(r"\bwhat(?:'s| is)(?: the)? (?:time|date|day)\b|\bwhat time is it\b|\bcurrent (?:time|date)\b|\bwhat day is it\b|\btell me the time\b", t):
+            return Intent("CHECK_TIME")
+        return None
+
+    # ---- 5. system control -------------------------------------------------
+
+    def _match_system_control(self, t: str) -> Intent | None:
+        tail = r"(?: the| my| this)?(?: laptop| pc| computer| machine| system| screen| workstation)?(?: now| please)?$"
+        if self._s(r"\b(?:take|capture|grab|snap)\b.{0,15}\b(?:screenshot|screen shot|screen)\b|^screenshot$", t):
+            return Intent("TAKE_SCREENSHOT")
+        if self._s(r"^lock" + tail, t):
+            return Intent("LOCK_PC")
+        if self._s(r"^(?:shut ?down|power off|turn off|switch off|power down)" + tail, t):
+            return Intent("SHUTDOWN")
+        if self._s(r"^(?:restart|reboot)" + tail, t):
+            return Intent("RESTART")
+        if self._s(r"\b(?:sign out|log out|logout|log off|sign off)\b", t):
+            return Intent("SIGN_OUT")
+        if self._s(rf"^{self._OPEN_VERBS}(?: the| my)?(?: windows| system| pc)? settings$|^settings$", t):
+            return Intent("OPEN_SETTINGS")
+        return None
+
+    # ---- 6. volume -----------------------------------------------------------
+
+    def _match_volume(self, t: str) -> Intent | None:
+        m = self._s(r"\b(?:set|change|put|make|reduce|lower|raise|increase|turn|adjust)\b.{0,10}\bvolume\b.{0,6}?\b(?:to|at)?\s*(\d{1,3})\s*(?:%|percent)?$|^volume (?:to |at )?(\d{1,3})\s*(?:%|percent)?$", t)
+        if m:
+            return Intent("SET_VOLUME", query=m.group(1) or m.group(2))
+        if self._s(r"\bunmute\b", t):
+            return Intent("UNMUTE")
+        if self._s(r"\bmute\b", t):
+            return Intent("MUTE")
+        if self._s(r"\bvolume up\b|\b(?:increase|raise|turn up|crank up|boost|bump up)(?: the| my)? volume\b|\bturn (?:it|the volume|the sound) up\b|\blouder\b|\bvolume higher\b", t):
+            return Intent("VOLUME_UP")
+        if self._s(r"\bvolume down\b|\b(?:decrease|lower|reduce|turn down)(?: the| my)? volume\b|\bturn (?:it|the volume|the sound) down\b|\bquieter\b|\bsofter\b|\bvolume lower\b", t):
+            return Intent("VOLUME_DOWN")
+        return None
+
+    # ---- 7. productivity -----------------------------------------------------
+
+    def _match_productivity(self, t: str) -> Intent | None:
+        # Focus / pomodoro: "start a 25-minute focus session", "start focus session for 30"
+        m = self._s(r"^(?:start|begin|launch|run)(?: a| an| the| my)?(?: (\d+)[- ]?(?:minutes?|mins?))? (?:pomodoro|focus|deep work|work|study)(?: session| timer| mode| block)?(?: (?:for|of) (\d+)(?: ?(?:minutes?|mins?))?)?$", t)
+        if m:
+            return Intent("START_FOCUS", query=m.group(1) or m.group(2) or "25")
+
+        # Timer: "set a timer for 10 minutes", "10 minute timer", "timer 5 min"
+        m = self._s(rf"\b(?:set|start)(?: a| the)? timer(?: for)? {self._DURATION}$|\b(?:set|start)(?: a| the)? {self._DURATION} timer$|^timer(?: for)? {self._DURATION}$", t)
+        if m:
+            n, unit = next((g for g in zip(m.groups()[::2], m.groups()[1::2]) if g[0]), (None, None))
+            return Intent("SET_TIMER", query=f"{n} {unit}")
+
+        # Reminders: relative ("in 10 minutes") or absolute ("at 8 pm"), message before or after.
+        m = self._s(rf"^remind me (?:to |that |about )?(.+?) (?:in|after) {self._DURATION}$", t)
+        if m:
+            return Intent("SET_REMINDER", query=self._strip(m.group(1)), value=f"{m.group(2)} {m.group(3)}")
+        m = self._s(rf"^remind me (?:in|after) {self._DURATION}(?: to | that | about |: )?(.*)$", t)
+        if m:
+            return Intent("SET_REMINDER", query=self._strip(m.group(3)) or "that", value=f"{m.group(1)} {m.group(2)}")
+        m = self._s(rf"^remind me (?:to |that |about )?(.+?) at {self._CLOCK}$", t)
+        if m:
+            return Intent("SET_REMINDER", query=self._strip(m.group(1)), value=m.group(2).strip())
+        m = self._s(rf"^remind me at {self._CLOCK}(?: to | that | about |: )?(.*)$", t)
+        if m:
+            return Intent("SET_REMINDER", query=self._strip(m.group(2)) or "that", value=m.group(1).strip())
+        m = self._s(rf"^set (?:a |an )?(?:reminder|alarm) (?:for|at) {self._CLOCK}(?: to | that | about |: )?(.*)$", t)
+        if m:
+            return Intent("SET_REMINDER", query=self._strip(m.group(2)) or "that", value=m.group(1).strip())
+
+        # Tasks
+        tasks = r"(?:to-?do list|todo|to-?dos|tasks?|task list)"
+        m = self._s(rf"^(?:add|put|note)\s+[\"']?(.+?)[\"']?\s+(?:to|on|in|onto)\s+(?:my |the )?{tasks}$|^(?:add|create|new) (?:a )?task[:\s]+(.+)$", t)
+        if m:
+            return Intent("ADD_TASK", query=self._strip(m.group(1) or m.group(2)))
+        if self._s(rf"\b(?:show|list|read|what are|what's on|what is on|check)\b.{{0,8}}\b(?:my |the )?{tasks}\b", t):
+            return Intent("LIST_TASKS")
+        if self._s(rf"\b(?:clear|delete|remove|empty|wipe)\b.{{0,8}}\b(?:my |the |all )?{tasks}\b", t):
+            return Intent("CLEAR_TASKS")
+        return None
+
+    # ---- 8. web ----------------------------------------------------------------
+
+    def _match_web(self, t: str) -> Intent | None:
+        # YouTube
+        m = self._s(r"\b(?:search|find|look up|look for)(?: on| in)? youtube(?: for| about)? (.+)$", t)
+        if m:
+            return Intent("SEARCH_YOUTUBE", query=self._strip(m.group(1)))
+        m = self._s(r"\b(?:search|find|look up|look for|play)(?: for| about)? (.+?) on youtube$", t)
+        if m:
+            return Intent("SEARCH_YOUTUBE", query=self._strip(m.group(1)))
+        if self._s(rf"^{self._OPEN_VERBS}(?: up)?(?: the| my)? youtube$|^(?:go to|visit) youtube$|^youtube$", t):
+            return Intent("OPEN_YOUTUBE")
+
+        # Explicit domain
+        m = self._s(r"\b(?:open|go to|visit|launch|navigate to|bring up|pull up)\s+(?:the |my )?((?:[a-z0-9-]+\.)+(?:com|org|net|io|in|ai|dev|co|edu|gov|me|app|xyz|uk|us)\b(?:/\S*)?)$", t)
+        if m:
+            return Intent("OPEN_WEBSITE", query=m.group(1).lower())
+
+        # Well-known sites
+        m = self._s(r"^(?:open|go to|visit|launch|bring up|pull up|show me)\s+(?:the |my )?([a-z ]+?)(?: website| site| page)?$", t)
+        if m and m.group(1).lower() in self._SITES:
+            return Intent("OPEN_WEBSITE", query=self._SITES[m.group(1).lower()])
+
+        # Web search — but "find my resume" / "search for pdf files" are file searches.
+        m = self._s(r"^(?:search|google|look up|look for|find|browse)(?: (?:on|in) (?:google|the web|the internet|bing))?(?: (?:google|the web|the internet|online|bing))?(?: for| about)? (.+)$", t)
+        if m:
+            query = self._strip(m.group(1)) or ""
+            verb = t.split()[0].lower()
+            explicit_web = bool(self._WEB_CUES.search(t[: len(t) - len(query)])) or verb in {"google", "browse"}
+            file_search = bool(self._FILE_CUES.search(query)) or query.lower().startswith("my ")
+            if explicit_web or (verb in {"search", "look"} and not file_search):
+                return Intent("SEARCH_WEB", query=re.sub(r"^(?:for|about) ", "", query, flags=_I))
+        return None
+
+    # ---- 9. media ----------------------------------------------------------------
+
+    def _match_media(self, t: str) -> Intent | None:
+        if self._s(r"\bnext (?:song|track)\b|\bskip (?:this |the )?(?:song|track)\b|^skip$", t):
+            return Intent("MEDIA_NEXT")
+        if self._s(r"\b(?:previous|last) (?:song|track)\b|\bgo back a (?:song|track)\b", t):
+            return Intent("MEDIA_PREV")
+        if self._s(r"^(?:play|resume)(?: the| my| some)?(?: music| song| track| media| playback| spotify)?$|\bresume (?:the )?(?:music|song|playback)\b", t):
+            return Intent("MEDIA_PLAY")
+        if self._s(r"^(?:pause|stop)(?: the| my)?(?: music| song| track| media| playback| spotify)?$|\b(?:pause|stop) (?:the )?(?:music|song|playback)\b", t):
+            return Intent("MEDIA_PAUSE")
+        m = self._s(r"^play (.+?)(?: on (?:youtube|spotify))?$", t)
+        if m:
+            return Intent("SEARCH_YOUTUBE", query=self._strip(m.group(1)))
+        return None
+
+    # ---- 10. browser --------------------------------------------------------------
+
+    def _match_browser(self, t: str) -> Intent | None:
+        m = self._s(rf"^{self._OPEN_VERBS}(?: up)?(?: the| my| a)? (google chrome|chrome|microsoft edge|edge|firefox|brave|opera|browser|web browser|internet)$", t)
+        if m:
+            name = m.group(1).lower()
+            return Intent("OPEN_BROWSER", application=self._BROWSERS.get(name))
+        return None
+
+    # ---- 11. folders --------------------------------------------------------------
+
+    def _match_folders(self, t: str) -> Intent | None:
+        names = "|".join(self._FOLDERS)
+        m = self._s(rf"^(?:open|show|show me|take me to|go to|launch)(?: up)?(?: the| my)? ({names})(?: folder| directory)?$", t)
+        if m:
+            return Intent("OPEN_FOLDER", application=m.group(1).lower())
+        return None
+
+    # ---- 12. files ----------------------------------------------------------------
+
+    def _match_files(self, t: str) -> Intent | None:
+        loc = r"(?:\s+(?:inside|in|under|within|on|into)\s+(?:my |the )?(?P<loc>.+?)(?:\s+folder| directory)?)?"
+
+        if self._s(r"^(?:create|make|add|new)\b.{0,12}\b(?:folder|directory)\b", t):
+            name = self._s(r"(?:called|named)\s+[\"']?(.+?)[\"']?(?=\s+(?:inside|in|under|within|on|into)\b|$)", t)
+            location = self._s(r"\b(?:inside|in|under|within|on|into)\s+(?:my |the )?(.+?)(?:\s+(?:folder|directory))?$", t)
+            if name is None:
+                name = self._s(r"(?:folder|directory)\s+(?!called|named|inside|in|under|within|on|into)[\"']?(.+?)[\"']?(?=\s+(?:inside|in|under|within|on|into)\b|$)", t)
+            return Intent("CREATE_FOLDER", query=self._strip(name.group(1)) if name else None,
+                          destination=self._strip(location.group(1)) if location else None)
+
+        if self._s(r"^(?:create|make|add|new)\b.{0,12}\b(?:text file|file|document|note)\b", t):
+            name = self._s(r"(?:called|named)\s+[\"']?(.+?)[\"']?(?=\s+(?:inside|in|under|within|on|into)\b|$)", t)
+            location = self._s(r"\b(?:inside|in|under|within|on|into)\s+(?:my |the )?(.+?)(?:\s+(?:folder|directory))?$", t)
+            if name is None:
+                name = self._s(r"(?:file|document|note)\s+(?!called|named|inside|in|under|within|on|into)[\"']?(.+?)[\"']?(?=\s+(?:inside|in|under|within|on|into)\b|$)", t)
+            return Intent("CREATE_FILE", query=self._strip(name.group(1)) if name else None,
+                          destination=self._strip(location.group(1)) if location else None)
+
+        m = self._s(r"\b(?:files?|documents?|downloads)\b.{0,10}\b(?:modified|changed|edited|created|downloaded)\b.{0,6}\b(today|yesterday|this week|recently)\b|\brecent(?:ly)? (?:files?|documents?|downloads)\b", t)
+        if m:
+            return Intent("FIND_RECENT", query=(m.group(1) or "today").lower())
+
+        m = self._s(r"^(?:find|search for|search|locate|where is|where's|look for)\s+(?:my |the |a )?(.+?)(?:\s+files?)?$", t)
+        if m and not self._WEB_CUES.search(t):
+            return Intent("FIND_FILE", query=self._strip(m.group(1)))
+
+        m = self._s(r"^(?:delete|remove|trash|bin)\s+(?:the |this |that |my )?(?:file|folder|directory|item)\s+(?:at |called |named )?(.+)$", t)
+        if m:
+            return Intent("DELETE_FILE", query=self._strip(m.group(1)))
+        m = self._s(r"^(?:delete|remove|trash|bin)\s+((?:this|that) (?:file|folder|directory|item)|it|this|that)$", t)
+        if m:
+            return Intent("DELETE_FILE", query="this file")
+        m = self._s(r"^(?:delete|remove|trash|bin)\s+(?:the |my )?(\S*[\\/.]\S*)$", t)
+        if m:
+            return Intent("DELETE_FILE", query=self._strip(m.group(1)))
+
+        m = self._s(r"^rename\s+(.+?)\s+(?:to|as)\s+(.+)$", t)
+        if m:
+            return Intent("RENAME_FILE", query=self._strip(m.group(1)), destination=self._strip(m.group(2)))
+        m = self._s(r"^rename\s+((?:this|that) (?:file|folder)|it|this|that)$", t)
+        if m:
+            return Intent("RENAME_FILE", query="this file")
+        m = self._s(r"^move\s+(.+?)\s+(?:to|into)\s+(.+)$", t)
+        if m and self._FILE_LIKE.search(m.group(1).strip()):
+            return Intent("MOVE_FILE", query=self._strip(m.group(1)), destination=self._strip(m.group(2)))
+        return None
+
+    # ---- 13. developer ------------------------------------------------------------
+
+    def _match_developer(self, t: str) -> Intent | None:
+        if self._s(r"\b(?:check )?git status\b|\bgit state\b", t):
+            return Intent("GIT_STATUS")
+        m = self._s(r"\bgit\s+(\S.*)$", t)
+        if m:
+            return Intent("GIT_COMMAND", query=self._strip(m.group(1)))
+        if self._s(r"\b(?:run|execute)(?: the| my| all)? (?:tests?|unit tests|test suite|pytest|unittest)\b", t):
+            return Intent("RUN_TESTS")
+        if self._s(r"\b(?:start|run|launch)(?: the| my)? (?:dev |development |local )?server\b|\bnpm (?:run )?(?:dev|start)\b", t):
+            return Intent("START_DEV_SERVER")
+        return None
+
+    # ---- 14. close ----------------------------------------------------------------
+
+    def _match_close(self, t: str) -> Intent | None:
+        m = self._s(r"^(?:close|quit|exit|kill|shut)\s+(?:the |my )?(.+)$", t)
+        if m:
+            # WindowManager has its own friendly-name map; pass the words through.
+            return Intent("CLOSE_APPLICATION", application=m.group(1).strip().lower())
+        return None
+
+    # ---- 15. recall ---------------------------------------------------------------
+
+    def _match_recall(self, t: str) -> Intent | None:
+        m = self._s(r"^(?:what(?:'s| is| was)|tell me|recall|do you (?:know|remember)|what do you know about|whats) my (.+)$|^recall (.+)$", t)
+        if m:
+            key = self._strip(m.group(1) or m.group(2)) or ""
+            if key and not self._NOT_A_MEMORY_KEY.search(key):
+                return Intent("RECALL", key=key)
+        return None
+
+    # ---- 16. window switching -----------------------------------------------------
+
+    def _match_window(self, t: str) -> Intent | None:
+        m = self._s(r"^(?:switch to|switch over to|focus on|focus|go to|jump to)\s+(?:the |my )?(.+)$", t)
+        if m:
+            return Intent("SWITCH_WINDOW", application=self._strip(m.group(1)))
+        return None
+
+    # ---- 17. "open my <remembered thing>" -----------------------------------------
+
+    def _match_memory_path(self, t: str) -> Intent | None:
+        m = self._s(rf"^{self._OPEN_VERBS}(?: up)? my (.+)$", t)
+        if m:
+            query = self._strip(m.group(1)) or ""
+            # "open my code editor" names an application, not a remembered path.
+            app_key = self._APPLICATIONS.get(query.lower())
+            if app_key:
+                return Intent("OPEN_APPLICATION", application=app_key)
+            return Intent("OPEN_MEMORY_PATH", query=query)
+        return None
+
+    # ---- 18. known applications ---------------------------------------------------
+
+    def _match_applications(self, t: str) -> Intent | None:
+        lowered = t.lower()
+        # Longest phrase first so "visual studio code" beats "visual studio" and "code".
+        for phrase in sorted(self._APPLICATIONS, key=len, reverse=True):
+            app_key = self._APPLICATIONS[phrase]
+            phrase_re = rf"(?<![\w+]){re.escape(phrase)}(?![\w+])"
+            if re.fullmatch(rf"(?:the )?{phrase_re}", lowered):
+                return Intent("OPEN_APPLICATION", application=app_key)
+            if re.search(rf"^{self._OPEN_VERBS}(?: up)?(?: the| my| a)?\s+{phrase_re}\s*$", lowered):
+                return Intent("OPEN_APPLICATION", application=app_key)
+            if re.search(rf"^{self._OPEN_VERBS}\b.*\b{phrase_re}", lowered):
+                return Intent("OPEN_APPLICATION", application=app_key)
+        return None
+
+    # ---- 19. generic open (goes through safe discovery) ---------------------------
+
+    def _match_generic_open(self, t: str) -> Intent | None:
+        m = self._s(rf"^{self._OPEN_VERBS}(?: up)?(?: the| a| an)?\s+(.+)$", t)
+        if m:
+            return Intent("OPEN_APPLICATION", application=self._strip(m.group(1)))
+        return None
