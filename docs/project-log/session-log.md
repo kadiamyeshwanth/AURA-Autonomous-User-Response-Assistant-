@@ -5,6 +5,37 @@ is next. The full roadmap is at the bottom.
 
 ---
 
+## 2026-09-19 — Roadmap Phase 2: projects, git, plugins, briefing
+
+- **Projects** (`aura/actions/projects.py`, `OPEN_PROJECT`): name → remembered
+  path → search under the remembered "projects folder", `project_roots`
+  setting and the usual roots; found paths are remembered; the project
+  becomes the persisted "current project" that git commands, "run the
+  tests" and "start the dev server" apply to. Opens VS Code (Explorer
+  fallback); "open a terminal in my X project".
+- **Git workflow** (`DeveloperAction.create_branch/checkout/commit_all/
+  push/pull`): all confirmed with the repository named; commit and push
+  can never skip confirmation; branch names validated; missing project or
+  message refused before the prompt. Tested on a real temporary repo.
+- **Plugins** (`aura/plugins`): `~/.aura/plugins/*.py` defining `PLUGIN` /
+  `PLUGINS` with regex patterns, a handler, and `risk` safe|confirm;
+  matched after workflows, before the parser; routed through the policy
+  (`PLUGIN` / `PLUGIN_CONFIRM`); broken files skipped and reported;
+  handler exceptions become readable failures. Example in
+  `examples/plugins/greeter.py`.
+- **Weather** (`aura/actions/weather.py`, Open-Meteo, no key) using the
+  remembered "city" or `weather_city`; **daily briefing** (date, weather,
+  battery, tasks) on request or after the greeting when `startup_briefing`
+  is on. Settings panel gained briefing and city.
+- Parser: `CHECK_WEATHER`, `DAILY_BRIEFING`, project and git phrasings;
+  scoreboard at 107 passing phrases. 114 tests.
+
+Remaining roadmap items: Phase 3 (screen awareness/OCR, calendar, GitHub
+integration, phoneme lip sync) and Phase 4 (agentic loops, RAG, Live2D,
+phone companion, biometrics).
+
+---
+
 ## 2026-09-19 — Week 6: packaging
 
 - `pyproject.toml` (metadata, dependencies, `aura` entry point, ruff config);

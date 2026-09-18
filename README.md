@@ -22,9 +22,11 @@ restart, settings), volume and media keys, timers, reminders ("in 10 minutes"
 or "at 8 pm"), focus sessions, a task list, explicit long-term memory
 ("remember that my project folder is D:/Projects" → "open my project"),
 follow-ups ("find my resume" → "delete this file"), compound commands
-("open Chrome and search for reinforcement learning"), YAML workflows,
-read-only git commands, local (Ollama) or OpenAI conversation, and a
-procedural avatar with seven states.
+("open Chrome and search for reinforcement learning"), projects by name
+("open my BTP project" finds it under your project folders and remembers
+it), git by voice (branch, checkout, commit, push, pull — each confirmed),
+YAML workflows and Python plugins, weather and a daily briefing, local
+(Ollama) or OpenAI conversation, and a procedural avatar with seven states.
 
 Voice is offline by default: a Vosk keyword spotter for the wake word and
 Whisper (`base.en`) for commands, both running locally; speech output is
@@ -94,6 +96,24 @@ Every action passes `aura/security/policy.py`:
 - With `OPENAI_API_KEY` set, conversation text (and recent history) goes to
   OpenAI. Without it, Ollama answers locally.
 - Text-to-speech is Windows SAPI, local (`tts_voice` picks any installed voice).
+
+## Extend it
+
+- **Workflows** — a YAML file in `~/.aura/skills/` maps trigger phrases to a
+  list of built-in intents (see `skills/start_coding.yaml`).
+- **Plugins** — a Python file in `~/.aura/plugins/` defines `PLUGIN` with
+  regex patterns and a handler; it gets long-term memory, settings and the
+  dry-run flag, and `risk="confirm"` makes AURA ask first. Start from
+  `examples/plugins/greeter.py`. Plugins are your own code and run with
+  your rights.
+- **Projects** — "remember that my BTP project is D:/x", or just keep
+  projects under `~/Projects`, `~/source`, `D:/Projects` (or add folders to
+  `project_roots` in `config.json`). The last opened project is where git
+  commands apply.
+- **Weather / briefing** — "remember that my city is Hyderabad" (or set
+  `weather_city`); enable "daily briefing" in Settings to hear the date,
+  weather, battery and tasks after the greeting. Weather comes from
+  Open-Meteo (no key; the city name is the only thing sent).
 
 ## Data
 

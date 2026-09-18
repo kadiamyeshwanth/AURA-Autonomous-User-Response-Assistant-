@@ -12,6 +12,7 @@ _PLAIN = {
     "FORGET_ALL": "forget everything I remember", "GIT_STATUS": "check git status",
     "RUN_TESTS": "open a terminal for your tests", "START_DEV_SERVER": "open a terminal for your dev server",
     "GIT_PUSH": "push your commits to the remote", "GIT_PULL": "pull the latest changes",
+    "CHECK_WEATHER": "check the weather", "DAILY_BRIEFING": "give you your briefing",
 }
 
 

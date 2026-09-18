@@ -232,6 +232,10 @@ def main() -> int:
     else:
         assistant.state.set(AssistantState.IDLE)
 
+    if settings.get("startup_briefing", False):
+        # Composed off the UI thread (it may query the weather service), then queued after the greeting.
+        threading.Thread(target=lambda: say(assistant.briefing()), name="briefing", daemon=True).start()
+
     exit_code = app.exec()
     listener.stop()
     speaker.shutdown()

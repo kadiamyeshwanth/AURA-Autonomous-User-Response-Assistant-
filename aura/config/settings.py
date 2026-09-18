@@ -29,6 +29,9 @@ _DEFAULTS: dict[str, Any] = {
     "ollama_model": "gemma3",
     "llm_intent_enabled": True,
     "first_run_done": False,
+    "startup_briefing": False,   # speak the daily briefing after the greeting
+    "weather_city": "",          # or say: remember that my city is Hyderabad
+    "project_roots": [],         # extra folders to search for "open my X project"
     "openai_model": "gpt-4o-mini",
 }
 

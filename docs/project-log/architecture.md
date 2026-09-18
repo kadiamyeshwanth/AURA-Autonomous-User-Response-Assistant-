@@ -1,6 +1,6 @@
 # AURA Architecture Reference
 
-Updated 2026-09-19 after the week-5 speech and robustness work.
+Updated 2026-09-19 after roadmap Phase 2 (projects, git, plugins, briefing).
 
 ## The path of one utterance
 
@@ -8,6 +8,7 @@ Updated 2026-09-19 after the week-5 speech and robustness work.
 text or voice
   → Assistant.handle
       → WorkflowRegistry.match          exact-trigger YAML workflows win outright
+      → PluginRegistry.match            user Python plugins (~/.aura/plugins) next
       → IntentParser.parse_multiple     deterministic regex, original casing kept
       → LLMIntentClassifier.classify    only if regex says UNKNOWN and the text reads like a request
       → (pending confirmation?)         yes/no/new-command handling
@@ -34,8 +35,9 @@ text or voice
   the normal path.
 - `command_planner.py` — runs a list of intents in order, stops at the first
   confirmation request, merges responses.
-- `context.py` — `ConversationContext`: the last path an action touched and
-  the last remembered memory key, for pronoun resolution.
+- `context.py` — `ConversationContext`: the last path an action touched,
+  the last remembered memory key, and the current project (persisted as the
+  "current project" memory).
 - `describe.py` — `describe_intent`: one human phrase per intent, used for
   read-backs.
 - `models.py` — `AssistantState`, `RiskLevel`, frozen `Intent`
@@ -93,9 +95,20 @@ assistant remember what was touched. Every module honours `dry_run`.
 - `desktop.py` — clipboard, network, IP, top processes (primed CPU sampling),
   switch window.
 - `developer.py` — git status, token-validated read-only git commands,
-  terminal.
+  branch/checkout/commit/push/pull (validated, confirmed), terminal.
+- `projects.py` — find a project by name under the project roots; open in
+  VS Code or Explorer.
+- `weather.py` — Open-Meteo geocoding + today's forecast.
 - `productivity.py` — timers, reminders (duration or clock time), focus
   sessions, task list.
+
+## Plugins (`aura/plugins`)
+
+`Plugin(name, patterns, handle, description, risk)` declared in
+`~/.aura/plugins/*.py`; `PluginRegistry` loads them, `Assistant.handle`
+matches them after workflows and runs them through the policy as `PLUGIN`
+(safe) or `PLUGIN_CONFIRM`. Handlers get a `PluginContext` (recall,
+remember, setting, dry_run).
 
 ## Conversation (`aura/conversation`)
 

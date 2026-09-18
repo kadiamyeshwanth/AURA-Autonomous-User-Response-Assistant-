@@ -139,7 +139,10 @@ PASSING: list[tuple[str, list[Expected]]] = [
     # Conversation must stay conversation
     ("Explain reinforcement learning to me.", [("UNKNOWN", {})]),
     ("What is Docker?", [("UNKNOWN", {})]),
-    ("what is the weather today", [("UNKNOWN", {})]),
+    ("what is the weather today", [("CHECK_WEATHER", {})]),
+    ("will it rain tomorrow", [("CHECK_WEATHER", {})]),
+    ("give me my daily briefing", [("DAILY_BRIEFING", {})]),
+    ("what's my day looking like", [("DAILY_BRIEFING", {})]),
     ("tell me a joke", [("UNKNOWN", {})]),
     ("who created you", [("UNKNOWN", {})]),
     ("Hi, how are you?", [("UNKNOWN", {})]),

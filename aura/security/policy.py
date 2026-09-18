@@ -20,7 +20,7 @@ _SAFE = frozenset({
     "CHECK_BATTERY", "CHECK_STORAGE", "CHECK_TIME",
     "READ_CLIPBOARD", "CHECK_NETWORK", "CHECK_IP", "TOP_PROCESSES", "SWITCH_WINDOW",
     "SHOW_HISTORY",
-    "LIST_WORKFLOWS",
+    "LIST_WORKFLOWS", "CHECK_WEATHER", "DAILY_BRIEFING", "PLUGIN",
     "TAKE_SCREENSHOT",
     "VOLUME_UP", "VOLUME_DOWN", "MUTE", "UNMUTE", "SET_VOLUME",
     "MEDIA_PLAY", "MEDIA_PAUSE", "MEDIA_NEXT", "MEDIA_PREV",
@@ -35,6 +35,7 @@ _SAFE = frozenset({
 _CONFIRM = frozenset({
     "CLOSE_APPLICATION", "CREATE_FOLDER", "CREATE_FILE", "RENAME_FILE", "DELETE_FILE", "MOVE_FILE", "SIGN_OUT", "GIT_COMMAND", "CLEAR_TASKS",
     "OPEN_DISCOVERED_APPLICATION", "GIT_BRANCH", "GIT_CHECKOUT", "GIT_COMMIT", "GIT_PUSH", "GIT_PULL",
+    "PLUGIN_CONFIRM",
 })
 
 # These may never bypass confirmation: the setting only relaxes reversible
@@ -89,6 +90,7 @@ class SecurityPolicy:
             "GIT_COMMIT": f"Stage everything in {intent.value or 'the current project'} and commit with the message '{intent.query}'?",
             "GIT_PUSH": f"Push {intent.value or 'the current project'} to its remote?",
             "GIT_PULL": f"Pull the latest changes into {intent.value or 'the current project'}?",
+            "PLUGIN_CONFIRM": f"Run your '{intent.application}' plugin for that?",
             "CLEAR_TASKS": "That will clear your whole task list. Are you sure?",
             "OPEN_DISCOVERED_APPLICATION": (
                 f"'{intent.application}' isn't an app I know. I found {intent.value} on your computer. "

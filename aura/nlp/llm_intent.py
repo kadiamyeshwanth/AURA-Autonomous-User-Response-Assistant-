@@ -42,6 +42,7 @@ ADD_TASK: query = task text. LIST_TASKS. CLEAR_TASKS.
 REMEMBER: key + value. RECALL: key. RECALL_ALL. FORGET: key. FORGET_ALL. OPEN_MEMORY_PATH: query = the remembered thing ("project folder").
 OPEN_PROJECT: open a coding project by name in the editor. query = project name; value = "terminal" to open a terminal there instead.
 GIT_STATUS, GIT_COMMAND (query = args), GIT_BRANCH (query = new branch name), GIT_CHECKOUT (query = branch), GIT_COMMIT (query = message), GIT_PUSH, GIT_PULL, RUN_TESTS, START_DEV_SERVER, SHOW_HISTORY, LIST_WORKFLOWS.
+CHECK_WEATHER: today's weather. DAILY_BRIEFING: a summary of the day (date, weather, battery, tasks).
 CONVERSATION: questions, explanations, opinions, small talk, anything that is not an action on this computer, and questions about the computer that no intent above answers (such as whether an app is open)."""
 
     _SYSTEM = (
@@ -116,6 +117,7 @@ CONVERSATION: questions, explanations, opinions, small talk, anything that is no
         "REMEMBER", "RECALL", "RECALL_ALL", "FORGET", "FORGET_ALL", "OPEN_MEMORY_PATH",
         "GIT_STATUS", "GIT_COMMAND", "RUN_TESTS", "START_DEV_SERVER", "SHOW_HISTORY", "LIST_WORKFLOWS",
         "OPEN_PROJECT", "GIT_BRANCH", "GIT_CHECKOUT", "GIT_COMMIT", "GIT_PUSH", "GIT_PULL",
+        "CHECK_WEATHER", "DAILY_BRIEFING",
     })
 
     _SCHEMA = {

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Projects by name: "open my BTP project" resolves from memory or the
+  project roots, remembers the path, and sets the current project.
+- Git by voice: create/switch branch, commit (stages everything), push,
+  pull — confirmed, naming the repository; branch names validated.
+- Python plugins in `~/.aura/plugins` (`examples/plugins/greeter.py`);
+  "list my plugins".
+- Weather (Open-Meteo) via a remembered city; daily briefing on request or
+  after the startup greeting (`startup_briefing`).
+
 ## 1.0.0b1 — 2026-09-19
 
 First packaged beta.

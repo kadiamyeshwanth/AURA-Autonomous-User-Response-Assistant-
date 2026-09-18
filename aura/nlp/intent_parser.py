@@ -144,7 +144,7 @@ class IntentParser:
     # Words that look like memory keys but belong to system queries.
     _NOT_A_MEMORY_KEY = re.compile(
         r"\b(?:time|date|battery|storage|version|clipboard|ip|ip address|internet|wifi|wi-fi|cpu|ram|memory|"
-        r"resources|tasks?|todo|to-do|history|memories|workflows|skills)\b", _I)
+        r"resources|tasks?|todo|to-do|history|memories|workflows|skills|weather|briefing)\b", _I)
 
     _SPLIT = re.compile(r"\s*,\s*|\s+and then\s+|\s+and\s+|\s+then\s+|\s+also\s+|\s+after that\s+", _I)
 
@@ -251,8 +251,12 @@ class IntentParser:
     # ---- 2. meta ---------------------------------------------------------
 
     def _match_meta(self, t: str) -> Intent | None:
-        if self._s(r"\b(?:show|list|what are)\b.{0,10}\b(?:workflows|skills|automations)\b", t):
+        if self._s(r"\b(?:show|list|what are)\b.{0,10}\b(?:workflows|skills|automations|plugins)\b", t):
             return Intent("LIST_WORKFLOWS")
+        if self._s(r"^(?:give me |read me |run |start |do )?(?:my |the )?(?:daily |morning )?briefing(?: please)?$|^brief me$|\bwhat(?:'s| is) my day (?:like|looking like)\b|\bhow(?:'s| is) my day looking\b|\bwhat do i have (?:on )?today\b", t):
+            return Intent("DAILY_BRIEFING")
+        if self._s(r"\b(?:weather|forecast)\b|\b(?:is it|will it|is it going to) (?:rain|snow|be (?:hot|cold|sunny|cloudy))\b|\btemperature outside\b|\bhow (?:hot|cold) is it\b", t):
+            return Intent("CHECK_WEATHER")
         if self._s(r"\b(?:show|open|read|list)\b.{0,10}\b(?:command |action )?history\b", t):
             return Intent("SHOW_HISTORY")
         return None

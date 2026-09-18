@@ -14,6 +14,7 @@ from aura.actions.folders import FolderAction
 from aura.actions.media import MediaAction
 from aura.actions.productivity import ProductivityAction
 from aura.actions.projects import ProjectAction
+from aura.actions.weather import WeatherAction
 from aura.actions.results import ExecutionResult
 from aura.actions.system import SystemAction
 from aura.actions.window_manager import WindowManager
@@ -31,6 +32,7 @@ from aura.memory.long_term import LongTermMemory
 from aura.memory.short_term import ShortTermMemory
 from aura.nlp.intent_parser import IntentParser
 from aura.nlp.llm_intent import LLMIntentClassifier
+from aura.plugins import PluginContext, PluginRegistry
 from aura.security.policy import SecurityPolicy
 from aura.skills.registry import WorkflowRegistry
 from aura.config.settings import get_settings
@@ -67,6 +69,9 @@ class Assistant:
         self._desktop = DesktopAction(dry_run=dry_run)
         self._productivity = ProductivityAction()
         self._projects = ProjectAction(dry_run=dry_run)
+        self._weather = WeatherAction()
+        self._plugins = PluginRegistry()
+        self._dry_run = dry_run
 
         # Memory
         self.short_term = ShortTermMemory(maxlen=10)
@@ -112,8 +117,14 @@ class Assistant:
         # --- Workflows take priority over ordinary parsing.  Their steps still
         # pass through the same planner and safety policy as spoken commands.
         workflow = self._workflows.match(text)
-        intents = list(workflow.steps) if workflow else self._parser.parse_multiple(text)
-        source = "WORKFLOW" if workflow else "PARSER"
+        plugin = None if workflow else self._plugins.match(text)
+        if workflow:
+            intents, source = list(workflow.steps), "WORKFLOW"
+        elif plugin:
+            name = "PLUGIN_CONFIRM" if plugin.plugin.risk == "confirm" else "PLUGIN"
+            intents, source = [Intent(name, application=plugin.plugin.name, query=text)], "PLUGIN"
+        else:
+            intents, source = self._parser.parse_multiple(text), "PARSER"
 
         # --- Regex found nothing: give the local model one chance, but only for
         # text that reads like a request. Plain chat goes straight to conversation.
@@ -180,7 +191,7 @@ class Assistant:
     _READ_ONLY = frozenset({
         "CHECK_BATTERY", "CHECK_STORAGE", "CHECK_TIME", "READ_CLIPBOARD", "CHECK_NETWORK", "CHECK_IP",
         "TOP_PROCESSES", "SHOW_HISTORY", "LIST_WORKFLOWS", "LIST_TASKS", "RECALL", "RECALL_ALL",
-        "FIND_FILE", "FIND_RECENT",
+        "FIND_FILE", "FIND_RECENT", "CHECK_WEATHER", "DAILY_BRIEFING",
     })
 
     _YES_WORDS = frozenset({"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "proceed", "affirmative", "correct"})
@@ -429,7 +440,21 @@ class Assistant:
             return ExecutionResult(True, f"Recent commands: {summary}.")
         if n == "LIST_WORKFLOWS":
             names = self._workflows.names()
-            return ExecutionResult(True, "Available workflows: " + ", ".join(names) + "." if names else "You have no custom workflows yet.")
+            plugins = self._plugins.names()
+            parts = []
+            if names:
+                parts.append("workflows: " + ", ".join(names))
+            if plugins:
+                parts.append("plugins: " + ", ".join(plugins))
+            return ExecutionResult(True, ("Available " + "; ".join(parts) + ".") if parts else "You have no custom workflows or plugins yet.")
+        if n in {"PLUGIN", "PLUGIN_CONFIRM"}:
+            ctx = PluginContext(recall=self.long_term.recall, remember=self.long_term.remember,
+                                setting=self._settings.get, dry_run=self._dry_run)
+            return self._plugins.run(app, query, ctx)
+        if n == "CHECK_WEATHER":
+            return self._weather.today(self._city())
+        if n == "DAILY_BRIEFING":
+            return ExecutionResult(True, self.briefing())
         if n == "READ_CLIPBOARD":
             return self._desktop.clipboard()
         if n == "CHECK_NETWORK":
@@ -594,6 +619,27 @@ class Assistant:
 
         # Fallback
         return ExecutionResult(False, f"I don't know how to handle '{n}' yet.")
+
+    def _city(self) -> str | None:
+        return self.long_term.recall("city") or self.long_term.recall("location") or (self._settings.get("weather_city") or None)
+
+    def briefing(self) -> str:
+        """A spoken summary of the day: date, weather (if a city is known), battery, tasks."""
+        from datetime import datetime
+
+        now = datetime.now()
+        parts = [f"It's {now.strftime('%A, %B %d')}, {now.strftime('%I:%M %p').lstrip('0')}."]
+        city = self._city()
+        if city:
+            weather = self._weather.today(city)
+            if weather.success:
+                parts.append(weather.response)
+        battery = self._system.battery()
+        if battery.success:
+            parts.append(battery.response)
+        tasks = self._productivity.list_tasks()
+        parts.append(tasks.response if tasks.success else "")
+        return " ".join(p for p in parts if p)
 
     def _open_project(self, name: str, *, terminal: bool = False) -> ExecutionResult:
         """Resolve a project by name (memory first, then the project roots) and open it."""
