@@ -3,7 +3,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aura.conversation.local_responder import LocalAIConversation
 from aura.core.assistant import Assistant
 from support import IsolatedAuraTestCase
 

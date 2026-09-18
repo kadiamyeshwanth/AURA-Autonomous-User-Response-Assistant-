@@ -23,6 +23,7 @@ _DEFAULTS: dict[str, Any] = {
     "startup_greeting": True,
     "confirm_dangerous_actions": True,
     "ollama_model": "gemma3",
+    "llm_intent_enabled": True,
     "openai_model": "gpt-4o-mini",
 }
 

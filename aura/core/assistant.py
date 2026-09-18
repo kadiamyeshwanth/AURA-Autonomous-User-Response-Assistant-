@@ -18,15 +18,18 @@ from aura.actions.system import SystemAction
 from aura.actions.window_manager import WindowManager
 from aura.conversation.ai_responder import AIConversation
 from aura.conversation.local_responder import LocalAIConversation
+from aura.conversation.ollama import OllamaClient
 from aura.conversation.responder import ConversationResponder
 from aura.core.command_planner import CommandPlanner
 from aura.core.audit import CommandAudit
 from aura.core.context import ConversationContext
+from aura.core.describe import describe_intent
 from aura.core.models import ActionResult, AssistantState, Intent, RiskLevel
 from aura.core.state_manager import StateManager
 from aura.memory.long_term import LongTermMemory
 from aura.memory.short_term import ShortTermMemory
 from aura.nlp.intent_parser import IntentParser
+from aura.nlp.llm_intent import LLMIntentClassifier
 from aura.security.policy import SecurityPolicy
 from aura.skills.registry import WorkflowRegistry
 from aura.config.settings import get_settings
@@ -68,14 +71,21 @@ class Assistant:
         self.long_term = LongTermMemory()
         self.context = ConversationContext()
 
+        # Local model: shared by the intent fallback and conversation
+        self._ollama = OllamaClient()
+        self._classifier = LLMIntentClassifier(self._ollama)
+
         # Conversation backends
         self._conversation = ConversationResponder()
-        self._local_conversation = LocalAIConversation()
+        self._local_conversation = LocalAIConversation(self._ollama)
         self._ai_conversation = AIConversation()
 
-        # Pending confirmation state
+        # Pending confirmation state. A "guess" is an LLM-derived intent that
+        # must be read back to the user before it goes through the normal
+        # policy path; a non-guess has already passed the policy.
         self._pending_intent: Intent | None = None
         self._pending_confirmation_msg: str = ""
+        self._pending_is_guess: bool = False
 
         # Optional external callbacks (set by UI)
         self.on_timer_fired: Callable[[str], None] | None = None
@@ -98,6 +108,33 @@ class Assistant:
         # pass through the same planner and safety policy as spoken commands.
         workflow = self._workflows.match(text)
         intents = list(workflow.steps) if workflow else self._parser.parse_multiple(text)
+        source = "WORKFLOW" if workflow else "PARSER"
+
+        # --- Regex found nothing: give the local model one chance, but only for
+        # text that reads like a request. Plain chat goes straight to conversation.
+        if (
+            not workflow
+            and intents[0].name == "UNKNOWN"
+            and self._pending_intent is None
+            and self._settings.get("llm_intent_enabled", True)
+            and self._classifier.looks_like_command(text)
+        ):
+            llm_intent = self._classifier.classify(text)
+            if llm_intent is not None:
+                intents, source = [llm_intent], "LLM"
+                if llm_intent.name not in self._READ_ONLY:
+                    # The exact parser didn't understand this; the model guessed.
+                    # Anything that changes state is read back before it runs.
+                    self._pending_intent = llm_intent
+                    self._pending_is_guess = True
+                    self._pending_confirmation_msg = (
+                        f"I think you want me to {describe_intent(llm_intent, self._applications._DISPLAY_NAMES)}. Should I?"
+                    )
+                    self.state.set(AssistantState.IDLE)
+                    result = ActionResult(True, self._pending_confirmation_msg, AssistantState.IDLE,
+                                          requires_confirmation=True, confirmation_intent=llm_intent)
+                    self._finish_turn(text, f"LLM:{llm_intent.name}", result)
+                    return result
 
         # --- Confirmation response path ---
         prefix = ""
@@ -111,14 +148,17 @@ class Assistant:
             # A different command arrived: the pending action is abandoned, not kept forever.
             self._pending_intent = None
             self._pending_confirmation_msg = ""
+            self._pending_is_guess = False
             prefix = "Cancelled that. "
 
-        logger.info("Parsed intents: %s", intents)
+        logger.info("Intents via %s: %s", source, intents)
         result = self._planner.plan_and_execute(intents)
         if prefix:
             result = ActionResult(result.success, prefix + result.response, result.state,
                                   result.requires_confirmation, result.confirmation_intent)
         audit_intent = f"WORKFLOW:{workflow.name}" if workflow else ",".join(intent.name for intent in intents)
+        if source == "LLM":
+            audit_intent = f"LLM:{audit_intent}"
         self._finish_turn(text, audit_intent, result)
         return result
 
@@ -130,6 +170,13 @@ class Assistant:
     # ------------------------------------------------------------------ #
     # Confirmation flow                                                    #
     # ------------------------------------------------------------------ #
+
+    # Intents that only report; an LLM guess of one of these runs without a read-back.
+    _READ_ONLY = frozenset({
+        "CHECK_BATTERY", "CHECK_STORAGE", "CHECK_TIME", "READ_CLIPBOARD", "CHECK_NETWORK", "CHECK_IP",
+        "TOP_PROCESSES", "SHOW_HISTORY", "LIST_WORKFLOWS", "LIST_TASKS", "RECALL", "RECALL_ALL",
+        "FIND_FILE", "FIND_RECENT",
+    })
 
     _YES_WORDS = frozenset({"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "proceed", "affirmative", "correct"})
     _NO_WORDS = frozenset({"no", "nope", "cancel", "stop", "abort", "negative", "dont", "don't"})
@@ -153,10 +200,16 @@ class Assistant:
         no = decision is False
 
         intent = self._pending_intent
+        is_guess = self._pending_is_guess
         self._pending_intent = None
+        self._pending_is_guess = False
 
         if yes:
             self._pending_confirmation_msg = ""
+            if is_guess:
+                # Confirmed interpretation: now it takes the normal route, so
+                # discovery, preflight and the security policy still apply.
+                return self._execute_intent(intent)  # type: ignore[arg-type]
             self.state.set(AssistantState.EXECUTING)
             result = self._remember_result(self._run_action(intent))  # type: ignore[arg-type]
             final_state = AssistantState.SUCCESS if result.success else AssistantState.ERROR
@@ -517,11 +570,17 @@ class Assistant:
     # ------------------------------------------------------------------ #
 
     def _respond_conversation(self, text: str) -> ActionResult:
-        """Route to conversation backends in priority order."""
-        # Try Ollama first (local, free), then OpenAI, then built-in replies
+        """Route to conversation backends in priority order.
+
+        The backends receive the shared short-term history, which includes
+        what the command system did ("Opening Chrome."), so they never have
+        to invent it. The current utterance is the last entry; it is passed
+        separately.
+        """
+        history = self.short_term.get_context()[:-1]
         response = (
-            self._local_conversation.respond(text)
-            or self._ai_conversation.respond(text)
+            self._local_conversation.respond(text, history)
+            or self._ai_conversation.respond(text, history)
             or self._conversation.respond(text)
         )
         self.state.set(AssistantState.SUCCESS)

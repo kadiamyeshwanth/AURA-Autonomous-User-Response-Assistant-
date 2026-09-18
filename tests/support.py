@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from aura.config.settings import reset_settings
 from aura.conversation.ai_responder import AIConversation
-from aura.conversation.local_responder import LocalAIConversation
+from aura.conversation.ollama import OllamaClient
 
 
 class IsolatedAuraTestCase(unittest.TestCase):
@@ -30,7 +30,7 @@ class IsolatedAuraTestCase(unittest.TestCase):
         os.environ.pop("OPENAI_API_KEY", None)  # patch.dict restores it on stop
 
         # Offline: Ollama is reported unavailable, OpenAI is unconfigured.
-        self._ollama = patch.object(LocalAIConversation, "_available", return_value=False)
+        self._ollama = patch.object(OllamaClient, "available", return_value=False)
         self._ollama.start()
         self._openai = patch.object(AIConversation, "respond", return_value=None)
         self._openai.start()

@@ -1,46 +1,31 @@
 from __future__ import annotations
 
-import json
-import os
-import socket
-import time
-from collections import deque
-from urllib.error import URLError
-from urllib.request import Request, urlopen
+from aura.conversation.ollama import OllamaClient
 
 
 class LocalAIConversation:
-    """Ollama-backed, local-only conversation with session memory."""
+    """Ollama-backed, local-only conversation.
 
-    _SYSTEM = "You are AURA, a helpful Windows desktop assistant. Be concise and remember context. Use dry adult dark humor, but no explicit sexual content, slurs, hate, harassment, or harmful advice. Never claim you executed a computer action."
+    The caller supplies the recent history (from ``ShortTermMemory``), which
+    includes the results of computer actions, so the model knows what AURA
+    actually did and never has to guess.
+    """
 
-    def __init__(self) -> None:
-        self._history: deque[dict[str, str]] = deque(maxlen=12)
-        self._model = os.getenv("AURA_OLLAMA_MODEL", "gemma3")
-        self._unavailable_until = 0.0
+    _SYSTEM = (
+        "You are AURA, a Windows desktop assistant with a dry, adult, dark-humoured tone. "
+        "Be concise: one to three sentences unless the user asks for detail. "
+        "No explicit sexual content, slurs, hate, harassment or harmful advice.\n\n"
+        "A separate command system performs computer actions (opening apps, files, settings, timers). "
+        "Its results appear in this conversation as earlier assistant messages such as 'Opening Chrome.' "
+        "You only talk. Never say you performed, are performing, or will perform an action yourself. "
+        "If the user asks for something that sounds like a computer action, tell them the command "
+        "system did not recognise it and suggest a clearer phrasing, for example 'open Chrome'."
+    )
 
-    def _available(self) -> bool:
-        """Avoid blocking every conversation turn when Ollama is not running."""
-        if time.monotonic() < self._unavailable_until:
-            return False
-        try:
-            with socket.create_connection(("127.0.0.1", 11434), timeout=0.25):
-                return True
-        except OSError:
-            self._unavailable_until = time.monotonic() + 30
-            return False
+    def __init__(self, client: OllamaClient | None = None) -> None:
+        self._client = client or OllamaClient()
 
-    def respond(self, text: str) -> str | None:
-        if not self._available():
-            return None
-        messages = [{"role": "system", "content": self._SYSTEM}, *self._history, {"role": "user", "content": text}]
-        data = json.dumps({"model": self._model, "messages": messages, "stream": False}).encode()
-        request = Request("http://localhost:11434/api/chat", data=data, headers={"Content-Type": "application/json"})
-        try:
-            with urlopen(request, timeout=15) as response:
-                answer = json.loads(response.read())["message"]["content"].strip()
-        except (URLError, TimeoutError, OSError, KeyError, json.JSONDecodeError):
-            self._unavailable_until = time.monotonic() + 30
-            return None
-        self._history.extend(({"role": "user", "content": text}, {"role": "assistant", "content": answer}))
-        return answer
+    def respond(self, text: str, history: list[dict[str, str]] | None = None) -> str | None:
+        messages = [{"role": "system", "content": self._SYSTEM}, *(history or []), {"role": "user", "content": text}]
+        answer = self._client.chat(messages, timeout=15)
+        return answer.strip() if answer else None
