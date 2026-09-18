@@ -1,6 +1,6 @@
 # AURA Architecture Reference
 
-Updated 2026-09-18 after the week-2 natural-language work.
+Updated 2026-09-18 after the week-3 voice work.
 
 ## The path of one utterance
 
@@ -115,12 +115,37 @@ Order in `Assistant._respond_conversation`: Ollama → OpenAI → canned.
   `Assistant._recall_path` tolerates "folder/project/path" suffixes.
 - `storage.py` — atomic JSON read/write.
 
-## Voice, UI, avatar
+## Voice (`aura/voice`)
 
-- `voice/speech_to_text.py` — `PushToTalkRecognizer` (sounddevice → Google)
-  and `ContinuousListener` (PyAudio wake-word loop → Google). Both stacks
-  share the microphone; replacing them with one audio manager is week-4 work.
-- `voice/text_to_speech.py` — Windows SAPI via a PowerShell subprocess.
+```
+AudioManager (one sounddevice stream, 30 ms frames @ 16 kHz)
+  → VoiceListener thread
+      idle:    WakeWordDetector.feed(frame)      Vosk, grammar ["aura", "hey aura", "[unk]"]
+      wake:    speak("Yes?") with the mic muted → Endpointer trims one utterance
+      capture: Transcriber.transcribe(audio)     Whisper base.en → Vosk → Google
+      → on_command(Transcription)                → DesktopWindow → Assistant
+```
+
+- `audio.py` — `AudioManager`: the only microphone owner. Opens the device at
+  its native rate, resamples to 16 kHz, queues frames; `drain()` after AURA
+  speaks. Device listing/resolution lives here.
+- `endpointer.py` — energy VAD with adaptive noise floor, pre-roll, silence
+  end, max length and start timeout.
+- `wake_word.py` — Vosk keyword spotting. Fires only when a *final*
+  hypothesis is exactly the wake phrase ("or a" sounds like "aura", so
+  "or a coffee" → `aura [unk]` is rejected). Downloads the model on first
+  use.
+- `speech_to_text.py` — `Transcriber` protocol with Whisper (offline, loads
+  in the background, fully offline once cached), Vosk and Google
+  implementations; `build_transcriber` picks by the `stt_engine` setting.
+- `listener.py` — `VoiceListener`: wake → ack → capture → transcribe, plus
+  `capture_once()` for the Start button, `mute()/unmute()` around TTS,
+  `restart_audio()` when the device changes, timeouts back to idle.
+- `text_to_speech.py` — Windows SAPI via PowerShell, with before/after hooks
+  that mute the listener.
+
+## UI and avatar
+
 - `ui/desktop_window.py` — frameless PySide6 window: avatar, glass bubble,
   Start button, right-click text entry; Qt signals bridge worker threads.
 - `ui/system_tray.py`, `ui/settings_panel.py`.
@@ -134,8 +159,8 @@ Order in `Assistant._respond_conversation`: Ollama → OpenAI → canned.
 for tests. Keys in use: `wake_word_enabled`, `microphone_index`,
 `avatar_visible`, `avatar_x/y`, `avatar_size`, `debug_mode`,
 `startup_greeting`, `confirm_dangerous_actions`, `ollama_model`,
-`openai_model`, `llm_intent_enabled`. (`wake_word`, `tts_voice`, `theme`
-exist but are not read yet.)
+`openai_model`, `llm_intent_enabled`, `wake_word`, `wake_ack`, `stt_engine`,
+`whisper_model`. (`tts_voice`, `theme` exist but are not read yet.)
 
 ## Tests (`tests/`)
 

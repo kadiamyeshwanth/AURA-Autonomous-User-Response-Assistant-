@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
 )
 
 from aura.config.settings import get_settings
-from aura.voice.speech_to_text import PushToTalkRecognizer
+from aura.voice.audio import AudioManager
 
 
 class SettingsPanel(QWidget):
@@ -42,7 +42,7 @@ class SettingsPanel(QWidget):
         
         # 3. Microphone selector
         self.cmb_mic = QComboBox()
-        self._devices = PushToTalkRecognizer.input_devices()
+        self._devices = AudioManager.input_devices()
         
         current_mic = self.settings.get("microphone_index")
         idx_to_select = -1
@@ -87,8 +87,9 @@ class SettingsPanel(QWidget):
         
         if self.cmb_mic.currentIndex() >= 0:
             mic_idx = self.cmb_mic.currentData()
-            self.settings.set("microphone_index", mic_idx)
-            # If listener exists, we might need to tell it to restart its stream, 
-            # but usually it pulls config on next listen
-            
+            if mic_idx != self.settings.get("microphone_index"):
+                self.settings.set("microphone_index", mic_idx)
+                if self.listener is not None:
+                    self.listener.restart_audio()
+
         self.hide()

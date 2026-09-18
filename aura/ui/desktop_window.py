@@ -13,7 +13,8 @@ from aura.avatar.character import AvatarCharacter
 from aura.config.settings import get_settings
 from aura.core.assistant import Assistant
 from aura.core.models import AssistantState
-from aura.voice.speech_to_text import ContinuousListener, PushToTalkRecognizer, Transcription
+from aura.voice.listener import VoiceListener
+from aura.voice.speech_to_text import Transcription
 
 logger = logging.getLogger(__name__)
 
@@ -35,15 +36,13 @@ class DesktopWindow(QWidget):
     state_changed = Signal(object)
     response_ready = Signal(str)
     voice_command_ready = Signal(object)
-    direct_capture_ready = Signal(object)
 
-    def __init__(self, assistant: Assistant, listener: ContinuousListener, parent=None) -> None:
+    def __init__(self, assistant: Assistant, listener: VoiceListener, parent=None) -> None:
         super().__init__(parent)
         self.assistant = assistant
         self.listener = listener
         self.settings = get_settings()
         self._speaker = None   # set later via set_speaker()
-        self._push_to_talk = PushToTalkRecognizer()
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -66,7 +65,6 @@ class DesktopWindow(QWidget):
         self.state_changed.connect(self._auto_show)
         self.response_ready.connect(self.show_response)
         self.voice_command_ready.connect(self._on_voice_command)
-        self.direct_capture_ready.connect(self._on_direct_capture)
 
     # ------------------------------------------------------------------ #
     # Public API                                                           #
@@ -146,7 +144,7 @@ class DesktopWindow(QWidget):
         
         # 3. Listen Button (always visible)
         self.btn_listen = QPushButton("🎤 Start")
-        self.btn_listen.setToolTip("Click to manually start listening")
+        self.btn_listen.setToolTip("Speak one command without saying the wake word")
         self.btn_listen.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_listen.setStyleSheet("""
             QPushButton {
@@ -202,6 +200,11 @@ class DesktopWindow(QWidget):
         label = _LABELS.get(state, state.value.title())
         self.lbl_status.setText(label)
 
+        # The Start button is the push-to-talk trigger; one capture at a time.
+        listening = state == AssistantState.LISTENING
+        self.btn_listen.setEnabled(not listening)
+        self.btn_listen.setText("Listening..." if listening else "🎤 Start")
+
         # Show / hide bubble
         if state != AssistantState.IDLE:
             self.bubble.show()
@@ -231,7 +234,7 @@ class DesktopWindow(QWidget):
     def submit_voice_command(self, transcription) -> None:
         self.voice_command_ready.emit(transcription)
 
-    def _on_voice_command(self, transcription) -> None:
+    def _on_voice_command(self, transcription: Transcription) -> None:
         if transcription.error:
             self.show_response(transcription.error)
             self.assistant.state.set(AssistantState.ERROR)
@@ -249,29 +252,12 @@ class DesktopWindow(QWidget):
     # ------------------------------------------------------------------ #
 
     def _on_listen_clicked(self) -> None:
-        if self.assistant.state.current in {AssistantState.IDLE, AssistantState.SUCCESS, AssistantState.ERROR}:
-            device_index = self._push_to_talk.resolve_input_device(self.settings.get("microphone_index"))
-            if device_index is None:
-                self.show_response("No usable microphone was found. Connect one, enable it in Windows Sound settings, then restart AURA.")
-                return
-            # Persist the automatic fallback so the next capture uses the same
-            # verified sounddevice index instead of asking again.
-            self.settings.set("microphone_index", device_index)
-            device_name = next((device.name for device in self._push_to_talk.input_devices() if device.index == device_index), "selected microphone")
-            self.btn_listen.setEnabled(False)
-            self.btn_listen.setText("Listening...")
-            self.assistant.state.set(AssistantState.LISTENING)
-            self.lbl_response.setText(f"Using {device_name}. Listening for up to 5 seconds — speak now.")
+        """Push-to-talk: the shared listener captures the next utterance."""
+        if self.assistant.state.current not in {AssistantState.IDLE, AssistantState.SUCCESS, AssistantState.ERROR}:
+            return
+        if self.listener.capture_once():
             self.bubble.show()
-            threading.Thread(target=self._capture_direct_command, args=(int(device_index),), daemon=True).start()
-
-    def _capture_direct_command(self, device_index: int) -> None:
-        self.direct_capture_ready.emit(self._push_to_talk.listen(device_index))
-
-    def _on_direct_capture(self, transcription: Transcription) -> None:
-        self.btn_listen.setEnabled(True)
-        self.btn_listen.setText("🎤 Start")
-        self._on_voice_command(transcription)
+            self.lbl_response.setText("Speak now.")
 
     def _on_text_entered(self) -> None:
         text = self.input_field.text().strip()

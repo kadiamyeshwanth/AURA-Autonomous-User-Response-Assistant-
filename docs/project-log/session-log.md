@@ -5,6 +5,65 @@ is next. The full roadmap is at the bottom.
 
 ---
 
+## 2026-09-18 — Week 3: offline voice pipeline
+
+### One microphone owner
+
+`aura/voice/audio.py` — `AudioManager` opens a single sounddevice stream at
+the device's native rate and hands out 30 ms frames resampled to 16 kHz.
+The wake-word loop and the Start button both consume from it, so the two
+capture stacks that used to fight over the device (PyAudio + sounddevice;
+the `'NoneType' … close` and `-9988 Stream closed` errors in the logs) are
+gone, and a command can no longer be captured twice.
+
+### Wake word, endpointing, transcription
+
+- `wake_word.py` — Vosk keyword spotting with the grammar
+  `["aura", "hey aura", "[unk]"]`. Fires only on a final hypothesis that is
+  exactly the wake phrase: "or a" is phonetically "aura", so "or a coffee"
+  (→ `aura [unk]`) and partial-result flicker on "our car" are rejected. The
+  interaction is therefore: say "AURA", pause, hear "Yes?", speak.
+- `endpointer.py` — energy VAD with adaptive noise floor, 300 ms pre-roll,
+  800 ms silence end, 10 s cap, 5 s start timeout.
+- `speech_to_text.py` — Whisper `base.en` via faster-whisper (loads in the
+  background; fully offline once cached), Vosk full-vocabulary, and Google
+  as last resort. `stt_engine` setting: auto | whisper | vosk | google.
+- `listener.py` — `VoiceListener`: wake → "Yes?" (mic muted while speaking)
+  → capture → transcribe; `capture_once()` for push-to-talk; a wall-clock
+  deadline so a dead microphone can never hang a capture; back to IDLE on
+  timeout; `restart_audio()` when the device changes in Settings.
+- `text_to_speech.py` — before/after hooks mute the listener, so the
+  greeting "I'm AURA" no longer triggers the wake word from the speakers.
+- `main.py` — wires the stack; models live in `AURA_HOME/models` and are
+  downloaded on first launch (Vosk 41 MB, Whisper ~145 MB). Greeting now
+  matches the time of day.
+
+### Verification
+
+- Synthesized speech (Windows SAPI) through the real models: "Aura" and
+  "Hey Aura" detected; "Open the calculator please", "Or a coffee" rejected;
+  Whisper transcribed "Open the calculator." / "Remind me in 10 minutes to
+  call mom." exactly, < 1 s warm.
+- Full chain with the real Vosk + Whisper on a scripted mic:
+  wake → "Yes?" → capture → "Open the calculator."
+- Real microphone: 32 frames/s of 480 samples, as designed.
+- `python main.py --dry-run` boots: microphone open, wake word ready,
+  Whisper ready, no network call for the cached model.
+- 84 tests (voice tests skip when the Vosk model isn't installed, e.g. CI).
+
+### Removed
+
+PyAudio is no longer a dependency (`test_mic.py`, a scratch file, still
+imports it). Google is no longer used for wake-word detection at all.
+
+### Next (Week 5 in the schedule)
+
+In-process TTS with a speech queue and amplitude output for lip sync;
+robustness (single instance, crash guard, "already open" detection);
+then packaging.
+
+---
+
 ## 2026-09-18 — Week 2: natural-language understanding
 
 ### Parser rewrite (`aura/nlp/intent_parser.py`)
@@ -85,12 +144,12 @@ passing. Documented the code in `architecture.md` (since rewritten).
 |---|---|---|
 | 1 | Safety, git, test isolation, CI | done |
 | 2 | Hybrid NLU: parser rewrite, context, LLM fallback | done |
-| 3–4 | Voice: audio manager, local wake word, offline STT, ack, timeouts | next |
+| 3 | Voice: audio manager, local wake word, offline STT, ack, timeouts | done |
 | 5 | In-process TTS, speech queue, lip sync, robustness (single instance, crash guard, "already open") | |
 | 6 | Packaging: pyproject, PyInstaller, Inno Setup, first-run wizard, README/privacy | |
 | then | Roadmap phases 2–4: project launcher, git workflow, daily briefing, screen awareness, calendar | |
 
-Known gaps to keep in view: `wake_word`, `tts_voice`, `theme` settings are
-not read yet; the avatar's `set_mouth_open` is never driven; the wake-word
-loop streams microphone audio to Google; `test_mic.py` is a scratch file;
-`.venv` is empty.
+Known gaps to keep in view: `tts_voice` and `theme` settings are not read
+yet; the avatar's `set_mouth_open` is never driven; "AURA open chrome" said
+in one breath is not captured (the wake word must be followed by a pause);
+`test_mic.py` is a scratch file that still needs PyAudio; `.venv` is empty.

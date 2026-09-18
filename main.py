@@ -1,20 +1,25 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
+import threading
+from datetime import datetime
 
-from PySide6.QtWidgets import QApplication
-
+from aura.config.paths import aura_home
 from aura.config.settings import get_settings
 from aura.core.assistant import Assistant
 from aura.core.logger import setup_logging
 from aura.core.models import AssistantState
-from aura.ui.desktop_window import DesktopWindow
-from aura.ui.settings_panel import SettingsPanel
-from aura.ui.system_tray import SystemTray
 from aura.utils import startup
-from aura.voice.speech_to_text import ContinuousListener, Transcription
-from aura.voice.text_to_speech import WindowsTextToSpeech
+
+logger = logging.getLogger(__name__)
+
+
+def greeting() -> str:
+    hour = datetime.now().hour
+    part = "morning" if hour < 12 else ("afternoon" if hour < 17 else "evening")
+    return f"Good {part}. I'm AURA. Ready when you are."
 
 
 def main() -> int:
@@ -39,29 +44,79 @@ def main() -> int:
         print(result.response)
         return 0 if result.success else 1
 
-    # ---- Initialize PySide6 App ----
+    # Heavy imports only for the desktop app, so --text stays fast.
+    from PySide6.QtWidgets import QApplication
+
+    from aura.ui.desktop_window import DesktopWindow
+    from aura.ui.settings_panel import SettingsPanel
+    from aura.ui.system_tray import SystemTray
+    from aura.voice.audio import AudioManager
+    from aura.voice.listener import VoiceListener
+    from aura.voice.speech_to_text import Transcription, build_transcriber
+    from aura.voice.text_to_speech import WindowsTextToSpeech
+    from aura.voice.wake_word import WakeWordDetector, ensure_vosk_model
+
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)  # Keep running in tray when window is hidden
 
-    speaker = WindowsTextToSpeech()
     window: DesktopWindow | None = None
-
-    # Callback: wake word detected → enter LISTENING state
-    def on_wake() -> None:
-        assistant.state.set(AssistantState.LISTENING)  # FIX: use enum, not string
-
-    # Callback: command captured after wake word
-    def on_command(transcription: Transcription) -> None:
-        if window is not None:
-            window.submit_voice_command(transcription)
+    listener: VoiceListener | None = None
 
     def on_voice_status(message: str) -> None:
         if window is not None:
             window.report_voice_status(message)
 
-    listener = ContinuousListener(on_wake=on_wake, on_command=on_command, on_status=on_voice_status)
+    # ---- Voice stack: one microphone owner, offline models where available ----
+    models_dir = aura_home() / "models"
+    transcriber = build_transcriber(
+        models_dir,
+        settings.get("stt_engine", "auto"),
+        whisper_model=settings.get("whisper_model", "base.en"),
+        vosk_model_dir=models_dir / "vosk-model-small-en-us-0.15",
+        on_status=on_voice_status,
+    )
 
-    # ---- Initialize UI ----
+    # The listener is muted while AURA speaks so it never hears itself.
+    speaker = WindowsTextToSpeech(
+        before=lambda: listener.mute() if listener else None,
+        after=lambda: listener.unmute() if listener else None,
+    )
+
+    def on_listening() -> None:
+        assistant.state.set(AssistantState.LISTENING)
+
+    def on_command(transcription: Transcription) -> None:
+        if window is not None:
+            window.submit_voice_command(transcription)
+
+    def on_idle() -> None:
+        assistant.state.set(AssistantState.IDLE)
+
+    listener = VoiceListener(
+        audio=AudioManager(),
+        transcriber=transcriber,
+        wake=None,  # attached once the model is ready (see below)
+        on_listening=on_listening,
+        on_command=on_command,
+        on_status=on_voice_status,
+        on_idle=on_idle,
+        speak=speaker.speak_async,
+    )
+
+    def attach_wake_word() -> None:
+        model_dir = ensure_vosk_model(models_dir, on_voice_status)
+        if model_dir is None:
+            return
+        try:
+            listener.wake = WakeWordDetector(model_dir, wake_word=settings.get("wake_word", "aura"))
+            logger.info("Wake word ready: %s", sorted(listener.wake.words))
+        except Exception as exc:
+            logger.warning("Wake word unavailable: %s", exc)
+            on_voice_status("Offline wake word unavailable. Click Start to speak.")
+
+    threading.Thread(target=attach_wake_word, name="wake-word-setup", daemon=True).start()
+
+    # ---- UI ----
     window = DesktopWindow(assistant=assistant, listener=listener)
     settings_panel = SettingsPanel(listener=listener)
     tray = SystemTray(main_window=window, settings_panel=settings_panel)
@@ -70,27 +125,16 @@ def main() -> int:
         window.show()
     tray.show()
 
-    # Wire timer/reminder callback to speak aloud from background threads
-    def timer_callback(msg: str) -> None:
-        speaker.speak_async(msg, lambda: None)
-
-    assistant.on_timer_fired = timer_callback
-
-    # Also wire up typed commands from the desktop window to also speak
+    assistant.on_timer_fired = lambda msg: speaker.speak_async(msg, lambda: None)
     window.set_speaker(speaker)
 
-    # ---- Start background listener ----
     listener.start()
 
-    # ---- Startup greeting ----
     if settings.get("startup_greeting", True):
-        assistant.state.set(AssistantState.SPEAKING)  # FIX: use enum, not string
-        speaker.speak_async(
-            "Good morning. I'm AURA. Ready when you are.",
-            lambda: assistant.state.set(AssistantState.IDLE),  # FIX: use enum, not string
-        )
+        assistant.state.set(AssistantState.SPEAKING)
+        speaker.speak_async(greeting(), lambda: assistant.state.set(AssistantState.IDLE))
     else:
-        assistant.state.set(AssistantState.IDLE)  # FIX: use enum, not string
+        assistant.state.set(AssistantState.IDLE)
 
     exit_code = app.exec()
     listener.stop()

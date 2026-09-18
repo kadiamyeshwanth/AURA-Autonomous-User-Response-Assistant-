@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
 
-from aura.config.settings import get_settings
+import numpy as np
+
+from aura.voice.audio import SAMPLE_RATE, InputDevice  # noqa: F401  (InputDevice re-exported for callers)
 
 logger = logging.getLogger(__name__)
 
@@ -16,157 +20,132 @@ class Transcription:
     error: str | None = None
 
 
-@dataclass(frozen=True)
-class InputDevice:
-    index: int
+class Transcriber(Protocol):
+    """Turns one captured utterance (16 kHz mono int16) into text."""
+
     name: str
 
+    def transcribe(self, audio: np.ndarray) -> Transcription: ...
 
-class PushToTalkRecognizer:
-    """Capture one command from an explicitly selected microphone."""
 
-    @staticmethod
-    def input_devices() -> list[InputDevice]:
+class WhisperTranscriber:
+    """Offline, accurate: faster-whisper on CPU. The model loads in the background."""
+
+    name = "whisper"
+
+    def __init__(self, models_dir: Path, model_size: str = "base.en", on_status: Callable[[str], None] | None = None) -> None:
+        self._models_dir = models_dir
+        self._model_size = model_size
+        self._on_status = on_status or (lambda _m: None)
+        self._model = None
+        self._error: str | None = None
+        self._ready = threading.Event()
+        threading.Thread(target=self._load, name="whisper-load", daemon=True).start()
+
+    def _load(self) -> None:
         try:
-            import sounddevice as sd
-            return [InputDevice(i, str(d["name"])) for i, d in enumerate(sd.query_devices()) if d["max_input_channels"] > 0]
-        except Exception:
-            return []
+            from faster_whisper import WhisperModel
 
-    @classmethod
-    def resolve_input_device(cls, preferred_index: int | None) -> int | None:
-        """Return a usable input index, preferring the saved device.
+            options = {"device": "cpu", "compute_type": "int8", "download_root": str(self._models_dir)}
+            try:
+                # Cached model: never touch the network (no revision check on huggingface.co).
+                self._model = WhisperModel(self._model_size, local_files_only=True, **options)
+            except Exception:
+                self._on_status("Preparing offline speech recognition (first run downloads about 150 MB)…")
+                self._model = WhisperModel(self._model_size, **options)
+            logger.info("Whisper %s ready", self._model_size)
+        except Exception as exc:
+            self._error = str(exc)
+            logger.warning("Whisper unavailable: %s", exc)
+        finally:
+            self._ready.set()
 
-        AURA must never require the user to manually configure an index before
-        its first voice test.  Windows' default input is used when available,
-        then the first physical input device is used as a final fallback.
-        """
-        devices = cls.input_devices()
-        valid = {device.index for device in devices}
-        if preferred_index in valid:
-            return preferred_index
+    @property
+    def ready(self) -> bool:
+        return self._ready.is_set() and self._model is not None
+
+    def transcribe(self, audio: np.ndarray) -> Transcription:
+        if not self._ready.wait(timeout=60) or self._model is None:
+            return Transcription(error=f"Offline speech recognition isn't ready: {self._error or 'still loading'}.")
+        if len(audio) < SAMPLE_RATE // 4:
+            return Transcription(error="I didn't hear enough to work with.")
+        samples = audio.astype(np.float32) / 32768.0
         try:
-            import sounddevice as sd
-            default_input = int(sd.default.device[0])
-            if default_input in valid:
-                return default_input
-        except Exception:
-            pass
-        return devices[0].index if devices else None
+            segments, _info = self._model.transcribe(
+                samples, beam_size=1, language="en", vad_filter=False, condition_on_previous_text=False
+            )
+            text = " ".join(segment.text.strip() for segment in segments).strip()
+        except Exception as exc:
+            return Transcription(error=f"Speech recognition failed: {exc}")
+        return Transcription(text=text) if text else Transcription(error="I couldn't make that out.")
 
-    def listen(self, device_index: int, seconds: int = 5) -> Transcription:
+
+class VoskTranscriber:
+    """Offline, light: full-vocabulary Vosk. Less accurate than Whisper, instant."""
+
+    name = "vosk"
+
+    def __init__(self, model_dir: Path) -> None:
+        import vosk
+
+        vosk.SetLogLevel(-1)
+        self._model = vosk.Model(str(model_dir))
+
+    def transcribe(self, audio: np.ndarray) -> Transcription:
+        import json
+        import vosk
+
+        rec = vosk.KaldiRecognizer(self._model, SAMPLE_RATE)
+        rec.AcceptWaveform(audio.tobytes())
+        text = json.loads(rec.FinalResult()).get("text", "").strip()
+        return Transcription(text=text) if text else Transcription(error="I couldn't make that out.")
+
+
+class GoogleTranscriber:
+    """Online fallback through the SpeechRecognition library. Audio leaves the machine."""
+
+    name = "google"
+
+    def __init__(self, language: str = "en-IN") -> None:
+        self._language = language
+
+    def transcribe(self, audio: np.ndarray) -> Transcription:
         try:
-            import numpy  # noqa: F401
-            import sounddevice as sd
             import speech_recognition as sr
         except ImportError:
-            return Transcription(error="Voice setup is incomplete. Run: python -m pip install -r requirements.txt, then restart AURA.")
+            return Transcription(error="No speech recogniser is installed. Run: python -m pip install -r requirements.txt")
         try:
-            device = sd.query_devices(device_index, "input")
-            rate = int(device["default_samplerate"])
-            audio = sd.rec(int(seconds * rate), samplerate=rate, channels=1, dtype="int16", device=device_index, blocking=True)
-            text = sr.Recognizer().recognize_google(sr.AudioData(audio.tobytes(), rate, 2), language="en-IN")
+            text = sr.Recognizer().recognize_google(sr.AudioData(audio.tobytes(), SAMPLE_RATE, 2), language=self._language)
             return Transcription(text=text)
         except sr.UnknownValueError:
             return Transcription(error="I couldn't understand that. Try speaking closer to the microphone.")
         except sr.RequestError:
             return Transcription(error="Speech recognition needs an internet connection right now.")
         except Exception as exc:
-            return Transcription(error=f"I couldn't use that microphone: {exc}")
+            return Transcription(error=f"Speech recognition failed: {exc}")
 
 
-class ContinuousListener:
-    """Wake-word listener that reports and retries device/service failures."""
-
-    def __init__(self, on_wake: callable, on_command: callable, on_status: callable | None = None) -> None:
-        self.settings = get_settings()
-        self.on_wake, self.on_command = on_wake, on_command
-        self.on_status = on_status or (lambda _message: None)
-        self._running = False
-        self._thread: threading.Thread | None = None
-        self._manual_trigger = False
-
-    def trigger_manual_listen(self) -> None:
-        self._manual_trigger = True
-
-    def start(self) -> None:
-        if not self._running:
-            self._running = True
-            self._thread = threading.Thread(target=self._listen_loop, daemon=True)
-            self._thread.start()
-
-    def stop(self) -> None:
-        self._running = False
-
-    def _report(self, message: str) -> None:
-        logger.warning("Voice listener: %s", message)
-        self.on_status(message)
-
-    @staticmethod
-    def _speech_recognition_device_index(selected_index: int | None, sr) -> int | None:
-        """Translate sounddevice's index space to SpeechRecognition/PyAudio.
-
-        The settings panel lists devices through sounddevice, while
-        ``sr.Microphone`` uses PyAudio's independent device indexes. Matching
-        by name prevents an apparently valid selection from opening a different
-        input (or an output-loopback device).
-        """
-        if selected_index is None:
-            return None
+def build_transcriber(
+    models_dir: Path,
+    preference: str = "auto",
+    *,
+    whisper_model: str = "base.en",
+    vosk_model_dir: Path | None = None,
+    on_status: Callable[[str], None] | None = None,
+) -> Transcriber:
+    """Best available engine: Whisper (offline) → Vosk (offline) → Google (online)."""
+    order = {"auto": ("whisper", "vosk", "google"), "whisper": ("whisper", "vosk", "google"),
+             "vosk": ("vosk", "google"), "google": ("google",)}.get(preference, ("whisper", "vosk", "google"))
+    for engine in order:
         try:
-            import sounddevice as sd
-            selected_name = str(sd.query_devices(selected_index, "input")["name"]).lower()
-            names = sr.Microphone.list_microphone_names()
-            for index, name in enumerate(names):
-                candidate = name.lower()
-                if selected_name in candidate or candidate in selected_name:
-                    return index
-        except Exception:
-            pass
-        return None
-
-    def _listen_loop(self) -> None:
-        try:
-            import pyaudio  # noqa: F401
-            import speech_recognition as sr
+            if engine == "whisper":
+                import faster_whisper  # noqa: F401
+                return WhisperTranscriber(models_dir, whisper_model, on_status)
+            if engine == "vosk" and vosk_model_dir and vosk_model_dir.exists():
+                import vosk  # noqa: F401
+                return VoskTranscriber(vosk_model_dir)
+            if engine == "google":
+                return GoogleTranscriber()
         except ImportError:
-            self._report("Wake-word listening needs PyAudio and SpeechRecognition. Click Start after installing requirements.")
-            return
-
-        recognizer = sr.Recognizer()
-        recognizer.energy_threshold = 400
-        recognizer.dynamic_energy_threshold = True
-        while self._running:
-            if not self.settings.get("wake_word_enabled", True) and not self._manual_trigger:
-                time.sleep(0.5)
-                continue
-            try:
-                selected = self.settings.get("microphone_index")
-                mic_index = self._speech_recognition_device_index(selected, sr)
-                with sr.Microphone(device_index=mic_index) as source:
-                    recognizer.adjust_for_ambient_noise(source, duration=0.35)
-                    while self._running:
-                        try:
-                            if self._manual_trigger:
-                                self._manual_trigger = False
-                                activated = True
-                            else:
-                                audio = recognizer.listen(source, timeout=1, phrase_time_limit=3)
-                                heard = recognizer.recognize_google(audio, language="en-IN").lower()
-                                activated = any(word in heard for word in ("aura", "ara", "ora"))
-                            if not activated:
-                                continue
-                            self.on_wake()
-                            command_audio = recognizer.listen(source, timeout=4, phrase_time_limit=10)
-                            command = recognizer.recognize_google(command_audio, language="en-IN")
-                            self.on_command(Transcription(text=command))
-                        except sr.WaitTimeoutError:
-                            continue
-                        except sr.UnknownValueError:
-                            continue
-                        except sr.RequestError as exc:
-                            self._report(f"Wake-word recognition needs internet access: {exc}")
-                            time.sleep(2)
-            except Exception as exc:
-                self._report(f"I couldn't use the selected microphone: {exc}. Choose one in Tray → Settings.")
-                time.sleep(2)
+            continue
+    return GoogleTranscriber()

@@ -15,9 +15,11 @@ From `E:\project\AURA`:
 python -m pip install -r requirements.txt
 ```
 
-This installs PySide6 (UI), sounddevice/PyAudio/SpeechRecognition (voice),
-psutil/pywin32/pycaw/comtypes (system control), Send2Trash, PyYAML and the
-optional `openai` client.
+This installs PySide6 (UI), sounddevice + vosk + faster-whisper (offline
+voice; SpeechRecognition remains for the Google fallback), psutil/pywin32/
+pycaw/comtypes (system control), Send2Trash, PyYAML and the optional
+`openai` client. On first launch AURA downloads the Vosk (41 MB) and Whisper
+`base.en` (~145 MB) models into `~/.aura/models`.
 
 ## Optional local model
 
@@ -47,14 +49,15 @@ python main.py --startup                    # add AURA to HKCU\...\Run
 python -m unittest discover -s tests -v
 ```
 
-70 tests, about one second. They run in a temporary `AURA_HOME` with the
+84 tests, about a second (15 s when the Vosk model is installed, because the wake-word tests synthesize speech). They run in a temporary `AURA_HOME` with the
 model backends stubbed, so they never touch `~/.aura` or the network.
 `.github/workflows/ci.yml` runs the same command on `windows-latest`.
 
 ## Where things live at runtime
 
 `~/.aura` (or `$AURA_HOME`): `config.json`, `memory.json`, `tasks.json`,
-`skills/*.yaml`, `logs/aura.log` (rotating), `logs/commands.jsonl` (audit).
+`skills/*.yaml`, `models/` (speech models), `logs/aura.log` (rotating),
+`logs/commands.jsonl` (audit).
 
 ## Useful checks
 

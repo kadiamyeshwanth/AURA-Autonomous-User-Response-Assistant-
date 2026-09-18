@@ -26,8 +26,9 @@ follow-ups ("find my resume" → "delete this file"), compound commands
 read-only git commands, local (Ollama) or OpenAI conversation, and a
 procedural avatar with seven states.
 
-Not yet: lip sync, offline speech recognition, a local wake-word model, an
-installer. See `docs/project-log/session-log.md` for the roadmap.
+Voice is offline by default: a Vosk keyword spotter for the wake word and
+Whisper (`base.en`) for commands, both running locally. Not yet: lip sync,
+an installer. See `docs/project-log/session-log.md` for the roadmap.
 
 ## Run it
 
@@ -39,9 +40,11 @@ python main.py --text "open calculator" --dry-run
 python main.py --startup          # register AURA to start with Windows
 ```
 
-In the avatar window: click **🎤 Start** to speak one command, or right-click
+Say **"AURA"**, pause, and after AURA answers *"Yes?"* give your command. Or
+click **🎤 Start** to speak one command without the wake word, or right-click
 the avatar to type one. The tray icon has Settings (wake word, confirmations,
-microphone) and Quit.
+microphone) and Quit. On first launch AURA downloads two speech models into
+`~/.aura/models` (about 190 MB); after that no audio leaves your computer.
 
 ## Conversation and understanding
 
@@ -76,13 +79,13 @@ Every action passes `aura/security/policy.py`:
 
 ## What leaves your computer
 
-- Wake-word detection and speech-to-text currently use Google's speech
-  service through the `SpeechRecognition` library, so **microphone audio is
-  sent to Google while the wake-word listener is enabled**. Disable the wake
-  word in Settings to send audio only when you press Start. Offline
-  recognition is planned.
+- **Nothing, by default.** The wake word (Vosk) and speech-to-text (Whisper)
+  run locally; the models are fetched once on first launch. Only if neither
+  engine can be loaded does AURA fall back to Google's speech service for the
+  command clip, and only after you press Start or say the wake word — set
+  `stt_engine` to `google` to choose that explicitly.
 - With `OPENAI_API_KEY` set, conversation text (and recent history) goes to
-  OpenAI. Without it, nothing else leaves the machine; Ollama runs locally.
+  OpenAI. Without it, Ollama answers locally.
 - Text-to-speech is Windows SAPI, local.
 
 ## Data

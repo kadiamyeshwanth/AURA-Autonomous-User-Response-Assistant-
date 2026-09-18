@@ -12,6 +12,9 @@ logger = logging.getLogger(__name__)
 _DEFAULTS: dict[str, Any] = {
     "wake_word_enabled": True,
     "wake_word": "aura",
+    "wake_ack": "Yes?",
+    "stt_engine": "auto",        # auto | whisper | vosk | google
+    "whisper_model": "base.en",
     "microphone_index": None,
     "tts_voice": "default",
     "avatar_visible": True,
