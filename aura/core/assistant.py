@@ -14,6 +14,7 @@ from aura.actions.folders import FolderAction
 from aura.actions.media import MediaAction
 from aura.actions.productivity import ProductivityAction
 from aura.actions.projects import ProjectAction
+from aura.actions.screen import ScreenAction
 from aura.actions.weather import WeatherAction
 from aura.actions.results import ExecutionResult
 from aura.actions.system import SystemAction
@@ -84,6 +85,7 @@ class Assistant:
         # Local model: shared by the intent fallback and conversation
         self._ollama = OllamaClient()
         self._classifier = LLMIntentClassifier(self._ollama)
+        self._screen = ScreenAction(self._ollama)  # vision questions go to the local model only
 
         # Conversation backends
         self._conversation = ConversationResponder()
@@ -191,7 +193,7 @@ class Assistant:
     _READ_ONLY = frozenset({
         "CHECK_BATTERY", "CHECK_STORAGE", "CHECK_TIME", "READ_CLIPBOARD", "CHECK_NETWORK", "CHECK_IP",
         "TOP_PROCESSES", "SHOW_HISTORY", "LIST_WORKFLOWS", "LIST_TASKS", "RECALL", "RECALL_ALL",
-        "FIND_FILE", "FIND_RECENT", "CHECK_WEATHER", "DAILY_BRIEFING",
+        "FIND_FILE", "FIND_RECENT", "CHECK_WEATHER", "DAILY_BRIEFING", "DESCRIBE_SCREEN",
     })
 
     _YES_WORDS = frozenset({"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "proceed", "affirmative", "correct"})
@@ -453,6 +455,10 @@ class Assistant:
             return self._plugins.run(app, query, ctx)
         if n == "CHECK_WEATHER":
             return self._weather.today(self._city())
+        if n == "DESCRIBE_SCREEN":
+            if not self._settings.get("screen_awareness_enabled", True):
+                return ExecutionResult(False, "Screen awareness is turned off in Settings.")
+            return self._screen.describe(query, intent.value or "window")
         if n == "DAILY_BRIEFING":
             return ExecutionResult(True, self.briefing())
         if n == "READ_CLIPBOARD":

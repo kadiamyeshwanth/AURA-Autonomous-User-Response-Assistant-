@@ -43,6 +43,7 @@ REMEMBER: key + value. RECALL: key. RECALL_ALL. FORGET: key. FORGET_ALL. OPEN_ME
 OPEN_PROJECT: open a coding project by name in the editor. query = project name; value = "terminal" to open a terminal there instead.
 GIT_STATUS, GIT_COMMAND (query = args), GIT_BRANCH (query = new branch name), GIT_CHECKOUT (query = branch), GIT_COMMIT (query = message), GIT_PUSH, GIT_PULL, RUN_TESTS, START_DEV_SERVER, SHOW_HISTORY, LIST_WORKFLOWS.
 CHECK_WEATHER: today's weather. DAILY_BRIEFING: a summary of the day (date, weather, battery, tasks).
+DESCRIBE_SCREEN: a question about what is currently visible on the screen ("what does this error mean", "summarise this page"); query = the question.
 CONVERSATION: questions, explanations, opinions, small talk, anything that is not an action on this computer, and questions about the computer that no intent above answers (such as whether an app is open)."""
 
     _SYSTEM = (
@@ -85,6 +86,7 @@ CONVERSATION: questions, explanations, opinions, small talk, anything that is no
         "FIND_RECENT": ("query",), "SET_VOLUME": ("query",), "SET_TIMER": ("query",), "START_FOCUS": ("query",),
         "ADD_TASK": ("query",), "OPEN_MEMORY_PATH": ("query",), "GIT_COMMAND": ("query",), "DELETE_FILE": ("query",),
         "OPEN_PROJECT": ("query", "value"), "GIT_BRANCH": ("query",), "GIT_CHECKOUT": ("query",), "GIT_COMMIT": ("query",),
+        "DESCRIBE_SCREEN": ("query",),
         "CREATE_FOLDER": ("query", "destination"), "CREATE_FILE": ("query", "destination"),
         "RENAME_FILE": ("query", "destination"), "MOVE_FILE": ("query", "destination"),
         "SET_REMINDER": ("query", "value"), "REMEMBER": ("query", "key", "value"), "RECALL": ("key",), "FORGET": ("key",),
@@ -117,7 +119,7 @@ CONVERSATION: questions, explanations, opinions, small talk, anything that is no
         "REMEMBER", "RECALL", "RECALL_ALL", "FORGET", "FORGET_ALL", "OPEN_MEMORY_PATH",
         "GIT_STATUS", "GIT_COMMAND", "RUN_TESTS", "START_DEV_SERVER", "SHOW_HISTORY", "LIST_WORKFLOWS",
         "OPEN_PROJECT", "GIT_BRANCH", "GIT_CHECKOUT", "GIT_COMMIT", "GIT_PUSH", "GIT_PULL",
-        "CHECK_WEATHER", "DAILY_BRIEFING",
+        "CHECK_WEATHER", "DAILY_BRIEFING", "DESCRIBE_SCREEN",
     })
 
     _SCHEMA = {

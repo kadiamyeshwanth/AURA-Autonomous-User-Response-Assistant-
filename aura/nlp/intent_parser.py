@@ -255,10 +255,27 @@ class IntentParser:
             return Intent("LIST_WORKFLOWS")
         if self._s(r"^(?:give me |read me |run |start |do )?(?:my |the )?(?:daily |morning )?briefing(?: please)?$|^brief me$|\bwhat(?:'s| is) my day (?:like|looking like)\b|\bhow(?:'s| is) my day looking\b|\bwhat do i have (?:on )?today\b", t):
             return Intent("DAILY_BRIEFING")
+        screen = self._match_screen(t)
+        if screen is not None:
+            return screen
         if self._s(r"\b(?:weather|forecast)\b|\b(?:is it|will it|is it going to) (?:rain|snow|be (?:hot|cold|sunny|cloudy))\b|\btemperature outside\b|\bhow (?:hot|cold) is it\b", t):
             return Intent("CHECK_WEATHER")
         if self._s(r"\b(?:show|open|read|list)\b.{0,10}\b(?:command |action )?history\b", t):
             return Intent("SHOW_HISTORY")
+        return None
+
+    def _match_screen(self, t: str) -> Intent | None:
+        """Questions about what is visible: answered from a screenshot by the local vision model."""
+        whole = r"(?:my |the |this )?(?:whole |entire |full )?screen"
+        if self._s(rf"^(?:what(?:'s| is) (?:on|in) {whole}|(?:describe|read|summari[sz]e|explain|look at|check) {whole}|what am i looking at|what(?:'s| is) (?:this|on my display))$", t):
+            scope = "screen" if self._s(r"\bscreen\b|\bdisplay\b", t) else "window"
+            return Intent("DESCRIBE_SCREEN", query=t, value=scope)
+        if self._s(r"^(?:what(?:'s| is| does) (?:this|that|the) (?:error|exception|warning|message|dialog|popup|code|button|text|page|window|highlight)|"
+                   r"why is (?:this|that|the|my) .*(?:red|highlighted|underlined|failing|broken|greyed out|grayed out)|"
+                   r"(?:read|explain|summari[sz]e|translate|describe) (?:this|that|the current) (?:error|page|window|text|code|dialog|message|article|email|screen)|"
+                   r"what does (?:this|that) (?:say|mean|do)|what(?:'s| is) wrong (?:here|with this)|help me with this (?:error|code|page)|"
+                   r"(?:read|explain) (?:this|that|it)(?: to me| for me)?)\b", t):
+            return Intent("DESCRIBE_SCREEN", query=t, value="window")
         return None
 
     # ---- 3. memory management --------------------------------------------
