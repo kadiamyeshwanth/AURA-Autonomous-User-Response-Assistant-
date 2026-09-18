@@ -44,6 +44,15 @@ def main() -> int:
         print(result.response)
         return 0 if result.success else 1
 
+    # One desktop instance at a time: two would both answer the wake word.
+    from aura.utils.single_instance import SingleInstance
+
+    instance = SingleInstance()
+    if not instance.acquire():
+        print("AURA is already running. Look for its icon in the system tray.")
+        logger.warning("Another AURA instance is running; exiting.")
+        return 2
+
     # Heavy imports only for the desktop app, so --text stays fast.
     from PySide6.QtWidgets import QApplication
 
@@ -138,6 +147,7 @@ def main() -> int:
 
     exit_code = app.exec()
     listener.stop()
+    instance.release()
     return exit_code
 
 

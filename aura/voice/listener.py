@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 
 from aura.config.settings import get_settings
-from aura.voice.audio import AudioManager
+from aura.voice.audio import AudioManager, rms
 from aura.voice.endpointer import Endpointer
 from aura.voice.speech_to_text import Transcriber, Transcription
 from aura.voice.wake_word import WakeWordDetector
@@ -63,6 +63,9 @@ class VoiceListener:
         self._muted = 0
         self._mute_lock = threading.Lock()
         self._capturing = False
+        # Room noise level, tracked while idle so each capture starts with a
+        # realistic floor instead of a fixed guess. Fast to fall, slow to rise.
+        self._ambient = 300.0
 
     # ------------------------------------------------------------------ #
     # Control                                                              #
@@ -147,6 +150,8 @@ class VoiceListener:
             frame = self.audio.read(timeout=0.5)
             if frame is None:
                 continue
+            level = rms(frame)
+            self._ambient += (level - self._ambient) * (0.2 if level < self._ambient else 0.005)
 
             if self._capture_requested.is_set():
                 self._capture_requested.clear()
@@ -185,7 +190,7 @@ class VoiceListener:
             self.audio.drain()
             self.on_status("Listening…")
 
-            endpointer = Endpointer()
+            endpointer = Endpointer(noise_floor=self._ambient)
             state = "waiting"
             deadline = time.monotonic() + 20.0  # frames stopped arriving? never hang here
             while self._running and state in {"waiting", "speaking"}:
@@ -196,6 +201,11 @@ class VoiceListener:
                     continue
                 state = endpointer.process(frame)
 
+            logger.info(
+                "Capture %s: %.1f s of speech, peak %.0f, threshold %.0f (floor %.0f)",
+                endpointer.ended_by or state, endpointer.speech_seconds, endpointer.peak,
+                endpointer.threshold, endpointer.noise_floor,
+            )
             if state != "done":
                 self.on_status("I didn't hear a command.")
                 self.on_idle()

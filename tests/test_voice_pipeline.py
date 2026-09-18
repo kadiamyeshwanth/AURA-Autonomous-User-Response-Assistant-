@@ -29,6 +29,18 @@ def loud(frames: int) -> list[np.ndarray]:
     return [tone.copy() for _ in range(frames)]
 
 
+def noisy(frames: int, level: int = 450, spike_every: int = 7) -> list[np.ndarray]:
+    """A real room: steady noise around *level* RMS with occasional clicks."""
+    rng = np.random.default_rng(1)
+    out = []
+    for i in range(frames):
+        frame = rng.normal(0, level, FRAME_SAMPLES).astype(np.int16)
+        if spike_every and i % spike_every == 0:
+            frame[:40] = 9000
+        out.append(frame)
+    return out
+
+
 class EndpointerTests(unittest.TestCase):
     def run_frames(self, frames):
         ep = Endpointer()
@@ -58,6 +70,39 @@ class EndpointerTests(unittest.TestCase):
         state, ep = self.run_frames(loud(500))
         self.assertEqual(state, "done")
         self.assertLessEqual(len(ep.audio), 340 * FRAME_SAMPLES)
+        self.assertEqual(ep.ended_by, "max length")
+
+    def test_noisy_room_still_ends_on_silence(self):
+        """Ambient ~450 RMS with clicks used to keep the capture alive to the 10 s cap."""
+        ep = Endpointer(noise_floor=450)
+        state = "waiting"
+        for frame in noisy(10) + loud(25) + noisy(60):
+            state = ep.process(frame)
+            if state in {"done", "timeout"}:
+                break
+        self.assertEqual(state, "done")
+        self.assertEqual(ep.ended_by, "silence")
+        self.assertLess(len(ep.audio), 70 * FRAME_SAMPLES)
+
+    def test_a_short_burst_is_discarded_and_real_speech_still_captured(self):
+        ep = Endpointer(noise_floor=450)
+        state = "waiting"
+        for frame in noisy(5) + loud(4) + noisy(40) + loud(25) + noisy(60):
+            state = ep.process(frame)
+            if state in {"done", "timeout"}:
+                break
+        self.assertEqual(state, "done")
+        self.assertEqual(ep.ended_by, "silence")
+        self.assertGreaterEqual(ep.speech_seconds, 0.6)  # the 25-frame utterance, not the 4-frame click
+
+    def test_noisy_room_does_not_start_capture_by_itself(self):
+        ep = Endpointer(noise_floor=450)
+        state = "waiting"
+        for frame in noisy(200):
+            state = ep.process(frame)
+            if state in {"done", "timeout"}:
+                break
+        self.assertEqual(state, "timeout")
 
 
 class ResampleTests(unittest.TestCase):
