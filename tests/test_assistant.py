@@ -3,6 +3,7 @@ import unittest
 from aura.core.assistant import Assistant
 from aura.core.models import AssistantState
 from aura.nlp.intent_parser import IntentParser
+from support import IsolatedAuraTestCase
 
 
 class IntentParserTests(unittest.TestCase):
@@ -20,7 +21,7 @@ class IntentParserTests(unittest.TestCase):
         self.assertEqual(IntentParser().parse("delete all my files").name, "UNKNOWN")
 
 
-class AssistantTests(unittest.TestCase):
+class AssistantTests(IsolatedAuraTestCase):
     def test_dry_run_has_successful_response(self):
         result = Assistant(dry_run=True).handle("open Notepad")
         self.assertTrue(result.success)
@@ -41,7 +42,7 @@ class AssistantTests(unittest.TestCase):
     def test_dry_run_searches_the_web(self):
         result = Assistant(dry_run=True).handle("search Google for Python tutorials")
         self.assertTrue(result.success)
-        self.assertIn("python tutorials", result.response.lower())
+        self.assertEqual(result.response, "I would search the web for python tutorials.")
 
     def test_understands_natural_voice_search_phrase(self):
         result = Assistant(dry_run=True).handle("AURA, can you search about ice creams")

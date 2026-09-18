@@ -5,10 +5,9 @@ import logging
 from pathlib import Path
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from aura.config.paths import aura_home
 
-_AURA_DIR = Path.home() / ".aura"
-_CONFIG_FILE = _AURA_DIR / "config.json"
+logger = logging.getLogger(__name__)
 
 _DEFAULTS: dict[str, Any] = {
     "wake_word_enabled": True,
@@ -29,17 +28,18 @@ _DEFAULTS: dict[str, Any] = {
 
 
 class Settings:
-    """Persistent user settings backed by ~/.aura/config.json."""
+    """Persistent user settings backed by <aura_home>/config.json."""
 
     def __init__(self) -> None:
-        _AURA_DIR.mkdir(parents=True, exist_ok=True)
+        self._path: Path = aura_home() / "config.json"
+        self._path.parent.mkdir(parents=True, exist_ok=True)
         self._data: dict[str, Any] = dict(_DEFAULTS)
         self._load()
 
     def _load(self) -> None:
-        if _CONFIG_FILE.exists():
+        if self._path.exists():
             try:
-                with _CONFIG_FILE.open(encoding="utf-8") as f:
+                with self._path.open(encoding="utf-8") as f:
                     stored = json.load(f)
                 self._data.update({k: v for k, v in stored.items() if k in _DEFAULTS})
             except (json.JSONDecodeError, OSError) as exc:
@@ -47,10 +47,10 @@ class Settings:
 
     def save(self) -> None:
         try:
-            tmp = _CONFIG_FILE.with_suffix(".tmp")
+            tmp = self._path.with_suffix(".tmp")
             with tmp.open("w", encoding="utf-8") as f:
                 json.dump(self._data, f, indent=2)
-            tmp.replace(_CONFIG_FILE)
+            tmp.replace(self._path)
         except OSError as exc:
             logger.error("Could not save config: %s", exc)
 
@@ -77,3 +77,12 @@ def get_settings() -> Settings:
     if _instance is None:
         _instance = Settings()
     return _instance
+
+
+def reset_settings() -> None:
+    """Drop the cached singleton so the next get_settings() re-reads disk.
+
+    Used by tests after pointing AURA_HOME at a temporary directory.
+    """
+    global _instance
+    _instance = None

@@ -7,8 +7,6 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-_AURA_DIR = Path.home() / ".aura"
-
 
 def read_json(path: Path, default: Any = None) -> Any:
     """Read JSON from *path*; return *default* on any error."""

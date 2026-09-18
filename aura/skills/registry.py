@@ -4,6 +4,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
+from aura.config.paths import aura_home
 from aura.core.models import Intent
 
 logger = logging.getLogger(__name__)
@@ -17,7 +18,7 @@ class Workflow:
 
 
 class WorkflowRegistry:
-    """Loads validated user workflows from ``~/.aura/skills/*.yaml``.
+    """Loads validated user workflows from ``<aura_home>/skills/*.yaml``.
 
     Each step is converted into a normal Intent, so the usual security policy
     still approves or asks for confirmation before it can execute.
@@ -26,7 +27,7 @@ class WorkflowRegistry:
     _ALLOWED_FIELDS = frozenset({"intent", "application", "query", "key", "value", "destination"})
 
     def __init__(self, directory: Path | None = None) -> None:
-        self.directory = directory or Path.home() / ".aura" / "skills"
+        self.directory = directory or aura_home() / "skills"
         self._workflows: list[Workflow] = []
         self.reload()
 

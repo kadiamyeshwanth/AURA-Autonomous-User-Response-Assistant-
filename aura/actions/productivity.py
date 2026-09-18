@@ -7,19 +7,19 @@ from datetime import datetime
 from pathlib import Path
 
 from aura.actions.results import ExecutionResult
+from aura.config.paths import aura_home
 from aura.memory.storage import read_json, write_json
 
 logger = logging.getLogger(__name__)
-
-_TASKS_FILE = Path.home() / ".aura" / "tasks.json"
 
 
 class ProductivityAction:
     """Timers, reminders, and a simple to-do list."""
 
-    def __init__(self) -> None:
+    def __init__(self, tasks_file: Path | None = None) -> None:
+        self._tasks_file = tasks_file or aura_home() / "tasks.json"
         self._active_timers: list[threading.Timer] = []
-        raw = read_json(_TASKS_FILE, {})
+        raw = read_json(self._tasks_file, {})
         self._tasks: list[str] = raw.get("tasks", [])
 
     # ------------------------------------------------------------------ #
@@ -103,7 +103,7 @@ class ProductivityAction:
     # ------------------------------------------------------------------ #
 
     def _save_tasks(self) -> None:
-        write_json(_TASKS_FILE, {"tasks": self._tasks, "updated": datetime.now().isoformat()})
+        write_json(self._tasks_file, {"tasks": self._tasks, "updated": datetime.now().isoformat()})
 
     @staticmethod
     def _parse_duration(text: str) -> int | None:

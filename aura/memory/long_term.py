@@ -5,15 +5,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from aura.config.paths import aura_home
 from aura.memory.storage import read_json, write_json
 
 logger = logging.getLogger(__name__)
 
-_MEMORY_FILE = Path.home() / ".aura" / "memory.json"
-
 
 class LongTermMemory:
-    """Persistent key-value store backed by ~/.aura/memory.json.
+    """Persistent key-value store backed by <aura_home>/memory.json.
 
     The store holds arbitrary string values under user-chosen keys.
     All writes are immediately flushed to disk (atomic via temp file).
@@ -26,8 +25,9 @@ class LongTermMemory:
         mem.list_all()                  # → dict of all memories
     """
 
-    def __init__(self) -> None:
-        raw: dict[str, Any] = read_json(_MEMORY_FILE, {})
+    def __init__(self, path: Path | None = None) -> None:
+        self._path = path or aura_home() / "memory.json"
+        raw: dict[str, Any] = read_json(self._path, {})
         # Normalise legacy format — support both flat and versioned
         self._store: dict[str, dict[str, Any]] = (
             raw if raw.get("_version") else {"_version": 1, "items": raw}
@@ -86,4 +86,4 @@ class LongTermMemory:
     # ------------------------------------------------------------------
 
     def _flush(self) -> None:
-        write_json(_MEMORY_FILE, self._store)
+        write_json(self._path, self._store)

@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import logging
 import logging.handlers
-from pathlib import Path
+from aura.config.paths import aura_home
 
 
 def setup_logging(debug: bool = False) -> None:
-    """Configure root logger: console + rotating file at ~/.aura/logs/aura.log."""
-    log_dir = Path.home() / ".aura" / "logs"
+    """Configure root logger: console + rotating file at <aura_home>/logs/aura.log."""
+    log_dir = aura_home() / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / "aura.log"
 

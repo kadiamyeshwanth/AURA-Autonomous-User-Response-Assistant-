@@ -6,6 +6,8 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+from aura.config.paths import aura_home
+
 
 class CommandAudit:
     """Small local append-only history with basic secret masking."""
@@ -13,7 +15,7 @@ class CommandAudit:
     _SECRET = re.compile(r"(?i)\b(api[_ -]?key|password|token|secret)\b\s*(?:is|=|:)?\s*\S+")
 
     def __init__(self, path: Path | None = None) -> None:
-        self._path = path or Path.home() / ".aura" / "logs" / "commands.jsonl"
+        self._path = path or aura_home() / "logs" / "commands.jsonl"
         self._lock = threading.Lock()
 
     def record(self, text: str, intent: str, success: bool, response: str) -> None:
