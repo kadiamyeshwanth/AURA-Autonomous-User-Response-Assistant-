@@ -98,6 +98,12 @@ class SettingsPanel(QWidget):
         form.addRow("Understanding:", self.chk_llm)
         self.txt_model = QLineEdit(str(self.settings.get("ollama_model", "gemma3")))
         form.addRow("Ollama model:", self.txt_model)
+        self.txt_notes = QLineEdit("; ".join(str(r) for r in (self.settings.get("notes_roots") or [])))
+        self.txt_notes.setPlaceholderText("Folders for \"search my notes\", separated by ;")
+        form.addRow("Notes folders:", self.txt_notes)
+        self.chk_api = QCheckBox("Local HTTP API on port 8765 for scripts and phone control (token in config.json)")
+        self.chk_api.setChecked(bool(self.settings.get("api_enabled", False)))
+        form.addRow("API:", self.chk_api)
         self.chk_screen = QCheckBox("Answer \"what's this error?\" from a screenshot (local model only)")
         self.chk_screen.setChecked(bool(self.settings.get("screen_awareness_enabled", True)))
         form.addRow("Screen awareness:", self.chk_screen)
@@ -166,6 +172,8 @@ class SettingsPanel(QWidget):
         s.set("llm_intent_enabled", self.chk_llm.isChecked())
         s.set("ollama_model", self.txt_model.text().strip() or "gemma3")
         s.set("screen_awareness_enabled", self.chk_screen.isChecked())
+        s.set("notes_roots", [part.strip() for part in self.txt_notes.text().split(";") if part.strip()])
+        s.set("api_enabled", self.chk_api.isChecked())
         s.set("debug_mode", self.chk_debug.isChecked())
 
         if self.chk_startup.isChecked() != startup.is_registered():

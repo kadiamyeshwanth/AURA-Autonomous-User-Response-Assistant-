@@ -28,7 +28,9 @@ it), git by voice (branch, checkout, commit, push, pull — each confirmed),
 YAML workflows and Python plugins, weather, your calendar ("what meetings
 do I have today", "when is my next meeting"), a daily briefing, GitHub
 pages for the current project, screen awareness ("what is this error?" —
-answered from a screenshot by the local model), local (Ollama) or OpenAI
+answered from a screenshot by the local model), multi-step requests the
+local model plans and reads back before running, questions answered from
+your own notes, a safe mode, a local HTTP API, local (Ollama) or OpenAI
 conversation, and a procedural avatar with seven states.
 
 Voice is offline by default: a Vosk keyword spotter for the wake word and
@@ -129,6 +131,22 @@ Every action passes `aura/security/policy.py`:
 - **GitHub** — "open this repo on github", "open the current project's
   pull requests", "open my pull requests", "open my issues" use your
   project's `origin` remote and GitHub's own pages; no token needed.
+- **Notes** — "remember that my notes folder is D:/notes" (or `notes_roots`),
+  then "search my notes for retry logic" or "ask my notes: when is the
+  thesis deadline". Text and code files are indexed locally (BM25, no
+  extra model) and the local model answers from the retrieved passages,
+  naming the file.
+- **Plans** — "get me set up for work: Spotify, my downloads and a 20 minute
+  focus session". When the exact parser can't split a request, the local
+  model breaks it into AURA's own actions; the plan is read back and only
+  runs on "yes", step by step through the normal policy.
+- **Safe mode** — "enter safe mode" locks AURA to answering questions until
+  "exit safe mode". Handy when other people are around.
+- **HTTP API** — turn it on in Settings; then from any script or a phone on
+  the same network: `POST http://127.0.0.1:8765/command` with
+  `{"text": "open chrome", "speak": true}` and `Authorization: Bearer
+  <api_token from config.json>`. It listens on localhost unless you set
+  `api_bind` to `0.0.0.0` yourself.
 - **Screen** — "what is this error?", "why is this code red?", "summarise
   this page", "what's on my screen". A screenshot of the active window (or
   the whole screen) goes to the **local** Ollama model only — never to

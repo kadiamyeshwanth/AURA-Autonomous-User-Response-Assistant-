@@ -232,12 +232,22 @@ def main() -> int:
     else:
         assistant.state.set(AssistantState.IDLE)
 
+    api = None
+    if settings.get("api_enabled", False):
+        from aura.api import ApiServer
+
+        api = ApiServer(assistant, speak=say)
+        if not api.start():
+            on_voice_status("The local API couldn't start; see the log.")
+
     if settings.get("startup_briefing", False):
         # Composed off the UI thread (it may query the weather service), then queued after the greeting.
         threading.Thread(target=lambda: say(assistant.briefing()), name="briefing", daemon=True).start()
 
     exit_code = app.exec()
     listener.stop()
+    if api is not None:
+        api.stop()
     speaker.shutdown()
     instance.release()
     return exit_code

@@ -31,7 +31,12 @@ _DEFAULTS: dict[str, Any] = {
     "first_run_done": False,
     "startup_briefing": False,   # speak the daily briefing after the greeting
     "screen_awareness_enabled": True,
-    "safe_mode": False,          # only read-only actions until "exit safe mode"  # "what's this error?" sends a screenshot to the LOCAL model only
+    "safe_mode": False,          # only read-only actions until "exit safe mode"
+    "notes_roots": [],           # folders indexed for "search my notes"; or: remember that my notes folder is ...
+    "api_enabled": False,        # local HTTP API for scripts / a phone (POST /command)
+    "api_bind": "127.0.0.1",     # "0.0.0.0" to allow other devices on the network
+    "api_port": 8765,
+    "api_token": "",             # generated on first start; send as Authorization: Bearer <token>  # "what's this error?" sends a screenshot to the LOCAL model only
     "weather_city": "",          # or say: remember that my city is Hyderabad
     "calendar_ics": "",          # private iCal URL or .ics path; or say: remember that my calendar link is ...
     "project_roots": [],         # extra folders to search for "open my X project"

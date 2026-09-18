@@ -5,6 +5,37 @@ is next. The full roadmap is at the bottom.
 
 ---
 
+## 2026-09-19 — Roadmap Phase 4: planner, notes, safe mode, API
+
+Scope decisions: "agentic loops" became a bounded task planner over AURA's
+own intents; "RAG over your files" a BM25 index (no embedding model) plus
+grounded answers; the "phone companion" its prerequisite, a token-protected
+HTTP API; "biometric auth" a safe mode (face/voice models are a large
+dependency for weak security); Live2D was not attempted (needs a rigged
+character and an OpenGL renderer).
+
+- **Task planner** (`aura/nlp/llm_planner.py`): for UNKNOWN text with
+  sequencing words, the model returns an ordered list of steps under a
+  constrained schema; each step is validated like a single classification;
+  the plan is read back and runs on "yes". `CommandPlanner.remaining` +
+  `Assistant._plan_rest` make any chain (LLM plan or regex compound)
+  resume after a mid-plan confirmation, reporting the steps already done.
+  Planner runs before the single-intent classifier for such wording.
+- **Safe mode** (`SAFE_MODE_ON/OFF`, persisted): only read-only intents,
+  recall and conversation; guesses and plans are refused up front.
+- **Knowledge** (`aura/knowledge`): line-chunked text/code files under
+  `notes_roots` or the remembered "notes folder", BM25 ranking, rebuild on
+  any mtime change; `NOTES_SEARCH` reports file and line, `NOTES_ASK`
+  answers from the top passages via Ollama (falls back to search without
+  the model). Live: a cited, correct answer from this repo's docs in 17 s.
+- **HTTP API** (`aura/api`, `api_enabled`): `POST /command`, `GET /status`,
+  `GET /health`; bearer token generated into `config.json`; 127.0.0.1
+  unless `api_bind` changes; commands serialised through the one Assistant
+  so confirmations and safe mode apply; optional `speak`.
+- Settings panel: notes folders, API toggle. 147 tests.
+
+---
+
 ## 2026-09-19 — Roadmap Phase 3: screen awareness, calendar, GitHub
 
 - **Screen awareness** (`aura/actions/screen.py`, `DESCRIBE_SCREEN`):

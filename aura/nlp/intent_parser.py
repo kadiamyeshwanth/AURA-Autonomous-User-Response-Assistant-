@@ -145,7 +145,7 @@ class IntentParser:
     _NOT_A_MEMORY_KEY = re.compile(
         r"\b(?:time|date|battery|storage|version|clipboard|ip|ip address|internet|wifi|wi-fi|cpu|ram|memory|"
         r"resources|tasks?|todo|to-do|history|memories|workflows|skills|weather|briefing|calendar|schedule|"
-        r"meeting|meetings|next meeting)\b", _I)
+        r"meeting|meetings|next meeting|notes)\b", _I)
 
     _SPLIT = re.compile(r"\s*,\s*|\s+and then\s+|\s+and\s+|\s+then\s+|\s+also\s+|\s+after that\s+", _I)
 
@@ -263,6 +263,15 @@ class IntentParser:
         screen = self._match_screen(t)
         if screen is not None:
             return screen
+        # Personal knowledge: "search my notes for X", "ask my notes: what did I decide about Y"
+        m = self._s(r"^(?:search|look through|grep|find in) (?:my |the )?(?:notes|docs|documents|knowledge base|files|code|project) (?:for |about )?(.+)$", t)
+        if m:
+            return Intent("NOTES_SEARCH", query=self._strip(m.group(1)))
+        m = self._s(r"^(?:ask my (?:notes|docs|knowledge base)[:,]? |according to my (?:notes|docs)[:,]? |from my notes[:,]? |what do my (?:notes|docs) say about |what did i (?:write|note|say) about )(.+)$", t)
+        if m:
+            return Intent("NOTES_ASK", query=self._strip(m.group(1)))
+        if self._s(r"^(?:re)?index (?:my )?(?:notes|docs|knowledge base)$|^rebuild (?:the )?(?:notes |knowledge )?index$", t):
+            return Intent("NOTES_REINDEX")
         # Calendar
         if self._s(r"\b(?:when(?:'s| is) my next (?:meeting|event|appointment|call)|what(?:'s| is) next on my calendar|next (?:meeting|event) on my calendar)\b", t):
             return Intent("CALENDAR_NEXT")

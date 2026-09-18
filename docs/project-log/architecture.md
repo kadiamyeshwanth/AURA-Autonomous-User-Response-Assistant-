@@ -1,6 +1,6 @@
 # AURA Architecture Reference
 
-Updated 2026-09-19 after roadmap Phase 3 (screen awareness, calendar, GitHub).
+Updated 2026-09-19 after roadmap Phase 4 (planner, notes, safe mode, API).
 
 ## The path of one utterance
 
@@ -10,6 +10,7 @@ text or voice
       → WorkflowRegistry.match          exact-trigger YAML workflows win outright
       → PluginRegistry.match            user Python plugins (~/.aura/plugins) next
       → IntentParser.parse_multiple     deterministic regex, original casing kept
+      → LLMPlanner.plan                 UNKNOWN + sequencing words → ordered steps, read back first
       → LLMIntentClassifier.classify    only if regex says UNKNOWN and the text reads like a request
       → (pending confirmation?)         yes/no/new-command handling
       → CommandPlanner                  one intent, or several in sequence
@@ -34,7 +35,8 @@ text or voice
   change state are read back ("I think you want me to …") before they enter
   the normal path.
 - `command_planner.py` — runs a list of intents in order, stops at the first
-  confirmation request, merges responses.
+  confirmation request (keeping `remaining` so the assistant resumes after
+  the answer), merges responses.
 - `context.py` — `ConversationContext`: the last path an action touched,
   the last remembered memory key, and the current project (persisted as the
   "current project" memory).
@@ -106,6 +108,13 @@ assistant remember what was touched. Every module honours `dry_run`.
   (Ollama) → answer. Never OpenAI.
 - `productivity.py` — timers, reminders (duration or clock time), focus
   sessions, task list.
+
+## Knowledge (`aura/knowledge`) and API (`aura/api`)
+
+`KnowledgeIndex` chunks text/code files (30 lines, 6 overlap) and ranks
+with BM25; `KnowledgeAction.search/ask` speak results, `ask` grounding the
+local model on the top passages. `ApiServer` is a `ThreadingHTTPServer`
+with a bearer token, serialising commands through the assistant.
 
 ## Plugins (`aura/plugins`)
 

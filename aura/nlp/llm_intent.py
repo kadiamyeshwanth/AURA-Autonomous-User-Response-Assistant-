@@ -45,6 +45,7 @@ GIT_STATUS, GIT_COMMAND (query = args), GIT_BRANCH (query = new branch name), GI
 CHECK_WEATHER: today's weather. DAILY_BRIEFING: a summary of the day (date, weather, battery, tasks).
 CALENDAR_DAY: events on the calendar; query = today|tomorrow. CALENDAR_NEXT: the next meeting.
 GITHUB_MINE: the user's GitHub pages; query = pulls|issues|notifications. GITHUB_REPO: the current project on GitHub; query = ""|pulls|issues|actions.
+NOTES_SEARCH: find passages in the user's own notes/files; query = search words. NOTES_ASK: answer a question from the user's own notes; query = the question.
 DESCRIBE_SCREEN: a question about what is currently visible on the screen ("what does this error mean", "summarise this page"); query = the question.
 CONVERSATION: questions, explanations, opinions, small talk, anything that is not an action on this computer, and questions about the computer that no intent above answers (such as whether an app is open)."""
 
@@ -89,6 +90,7 @@ CONVERSATION: questions, explanations, opinions, small talk, anything that is no
         "ADD_TASK": ("query",), "OPEN_MEMORY_PATH": ("query",), "GIT_COMMAND": ("query",), "DELETE_FILE": ("query",),
         "OPEN_PROJECT": ("query", "value"), "GIT_BRANCH": ("query",), "GIT_CHECKOUT": ("query",), "GIT_COMMIT": ("query",),
         "DESCRIBE_SCREEN": ("query",), "CALENDAR_DAY": ("query",), "GITHUB_MINE": ("query",), "GITHUB_REPO": ("query",),
+        "NOTES_SEARCH": ("query",), "NOTES_ASK": ("query",),
         "CREATE_FOLDER": ("query", "destination"), "CREATE_FILE": ("query", "destination"),
         "RENAME_FILE": ("query", "destination"), "MOVE_FILE": ("query", "destination"),
         "SET_REMINDER": ("query", "value"), "REMEMBER": ("query", "key", "value"), "RECALL": ("key",), "FORGET": ("key",),
@@ -105,6 +107,7 @@ CONVERSATION: questions, explanations, opinions, small talk, anything that is no
         "MOVE_FILE": "query", "SET_VOLUME": "query", "SET_TIMER": "query", "SET_REMINDER": "value",
         "ADD_TASK": "query", "OPEN_MEMORY_PATH": "query", "GIT_COMMAND": "query",
         "OPEN_PROJECT": "query", "GIT_BRANCH": "query", "GIT_CHECKOUT": "query", "GIT_COMMIT": "query",
+        "NOTES_SEARCH": "query", "NOTES_ASK": "query",
         "REMEMBER": "key", "RECALL": "key", "FORGET": "key",
     }
 
@@ -122,6 +125,7 @@ CONVERSATION: questions, explanations, opinions, small talk, anything that is no
         "GIT_STATUS", "GIT_COMMAND", "RUN_TESTS", "START_DEV_SERVER", "SHOW_HISTORY", "LIST_WORKFLOWS",
         "OPEN_PROJECT", "GIT_BRANCH", "GIT_CHECKOUT", "GIT_COMMIT", "GIT_PUSH", "GIT_PULL",
         "CHECK_WEATHER", "DAILY_BRIEFING", "DESCRIBE_SCREEN", "CALENDAR_DAY", "CALENDAR_NEXT", "GITHUB_MINE", "GITHUB_REPO",
+        "NOTES_SEARCH", "NOTES_ASK",
     })
 
     _SCHEMA = {

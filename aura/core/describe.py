@@ -13,7 +13,8 @@ _PLAIN = {
     "RUN_TESTS": "open a terminal for your tests", "START_DEV_SERVER": "open a terminal for your dev server",
     "GIT_PUSH": "push your commits to the remote", "GIT_PULL": "pull the latest changes",
     "CHECK_WEATHER": "check the weather", "DAILY_BRIEFING": "give you your briefing",
-    "DESCRIBE_SCREEN": "look at your screen and answer", "SAFE_MODE_ON": "turn safe mode on", "SAFE_MODE_OFF": "turn safe mode off", "CALENDAR_NEXT": "check your next event",
+    "DESCRIBE_SCREEN": "look at your screen and answer", "SAFE_MODE_ON": "turn safe mode on", "SAFE_MODE_OFF": "turn safe mode off",
+    "NOTES_SEARCH": "search your notes", "NOTES_ASK": "answer from your notes", "NOTES_REINDEX": "reindex your notes", "CALENDAR_NEXT": "check your next event",
     "CALENDAR_DAY": "read your calendar", "GITHUB_MINE": "open your GitHub page", "GITHUB_REPO": "open the repository on GitHub",
 }
 

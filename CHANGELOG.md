@@ -16,6 +16,13 @@
   event; included in the briefing. Recurring events expanded.
 - GitHub pages for the current project (repo, pull requests, issues,
   actions) and account pages, from the `origin` remote; no token.
+- Task planner: multi-step requests decomposed by the local model, read
+  back, and run step by step; chains resume after a mid-plan confirmation.
+- Safe mode ("enter/exit safe mode"): answers only, no actions.
+- Notes: local BM25 index over your text/code files; "search my notes for
+  X", "ask my notes: Y" answered from the passages by the local model.
+- Local HTTP API (`api_enabled`): `POST /command`, `GET /status`, bearer
+  token, loopback by default.
 
 ## 1.0.0b1 — 2026-09-19
 

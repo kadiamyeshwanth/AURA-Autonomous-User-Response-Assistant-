@@ -31,6 +31,7 @@ from aura.core.context import ConversationContext
 from aura.core.describe import describe_intent
 from aura.core.models import ActionResult, AssistantState, Intent, RiskLevel
 from aura.core.state_manager import StateManager
+from aura.knowledge import KnowledgeAction
 from aura.memory.long_term import LongTermMemory
 from aura.memory.short_term import ShortTermMemory
 from aura.nlp.intent_parser import IntentParser
@@ -92,6 +93,7 @@ class Assistant:
         self._classifier = LLMIntentClassifier(self._ollama)
         self._task_planner = LLMPlanner(self._ollama)
         self._screen = ScreenAction(self._ollama)  # vision questions go to the local model only
+        self._knowledge = KnowledgeAction(self._notes_roots, self._ollama)
 
         # Conversation backends
         self._conversation = ConversationResponder()
@@ -214,7 +216,7 @@ class Assistant:
         "CHECK_BATTERY", "CHECK_STORAGE", "CHECK_TIME", "READ_CLIPBOARD", "CHECK_NETWORK", "CHECK_IP",
         "TOP_PROCESSES", "SHOW_HISTORY", "LIST_WORKFLOWS", "LIST_TASKS", "RECALL", "RECALL_ALL",
         "FIND_FILE", "FIND_RECENT", "CHECK_WEATHER", "DAILY_BRIEFING", "DESCRIBE_SCREEN",
-        "CALENDAR_DAY", "CALENDAR_NEXT",
+        "CALENDAR_DAY", "CALENDAR_NEXT", "NOTES_SEARCH", "NOTES_ASK", "NOTES_REINDEX",
     })
 
     _YES_WORDS = frozenset({"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "proceed", "affirmative", "correct"})
@@ -559,6 +561,16 @@ class Assistant:
             return self._github.open_my(query or "pulls")
         if n == "GITHUB_REPO":
             return self._github.open_repo(self._repository(), query)
+        if n == "NOTES_SEARCH":
+            return self._knowledge.search(query)
+        if n == "NOTES_ASK":
+            return self._knowledge.ask(query)
+        if n == "NOTES_REINDEX":
+            index = self._knowledge._get_index()
+            if index is None:
+                return self._knowledge._needs_roots()
+            count = index.refresh(force=True)
+            return ExecutionResult(True, f"Indexed {count} passages from your notes.")
         if n == "DESCRIBE_SCREEN":
             if not self._settings.get("screen_awareness_enabled", True):
                 return ExecutionResult(False, "Screen awareness is turned off in Settings.")
@@ -729,6 +741,14 @@ class Assistant:
 
         # Fallback
         return ExecutionResult(False, f"I don't know how to handle '{n}' yet.")
+
+    def _notes_roots(self) -> list[str]:
+        roots = [str(r) for r in (self._settings.get("notes_roots") or [])]
+        for key in ("notes folder", "notes", "knowledge base", "docs folder"):
+            value = self.long_term.recall(key)
+            if value:
+                roots.append(value)
+        return roots
 
     def _calendar_source(self) -> str | None:
         for key in ("calendar link", "calendar", "calendar url"):
