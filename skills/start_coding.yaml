@@ -1,0 +1,8 @@
+name: Start coding
+triggers:
+  - start coding
+  - coding mode
+steps:
+  - intent: OPEN_APPLICATION
+    application: vscode
+  - intent: START_DEV_SERVER
