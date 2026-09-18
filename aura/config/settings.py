@@ -16,7 +16,8 @@ _DEFAULTS: dict[str, Any] = {
     "stt_engine": "auto",        # auto | whisper | vosk | google
     "whisper_model": "base.en",
     "microphone_index": None,
-    "tts_voice": "default",
+    "tts_voice": "default",      # substring of a Windows voice name, e.g. "zira"
+    "tts_rate": 0,               # SAPI rate, -10 (slow) .. 10 (fast)
     "avatar_visible": True,
     "avatar_x": None,
     "avatar_y": None,

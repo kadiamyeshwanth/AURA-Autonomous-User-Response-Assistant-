@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -116,6 +117,22 @@ class ApplicationAction:
     # Shortcut names that must never be picked by fuzzy discovery.
     _SHORTCUT_DENY_WORDS = ("uninstall", "remove", "repair")
 
+    # Single-window apps: if one of these is running, "open X" means "show me X",
+    # not "start a second copy". Multi-instance tools (Notepad, terminals) are absent.
+    _PROCESSES: dict[str, tuple[str, ...]] = {
+        "chrome": ("chrome.exe",), "edge": ("msedge.exe",), "firefox": ("firefox.exe",),
+        "brave": ("brave.exe",), "opera": ("opera.exe",), "vscode": ("Code.exe",),
+        "spotify": ("Spotify.exe",), "discord": ("Discord.exe",), "slack": ("slack.exe",),
+        "teams": ("ms-teams.exe", "Teams.exe"), "telegram": ("Telegram.exe",), "whatsapp": ("WhatsApp.exe",),
+        "zoom": ("Zoom.exe",), "notion": ("Notion.exe",), "obsidian": ("Obsidian.exe",),
+        "word": ("WINWORD.EXE",), "excel": ("EXCEL.EXE",), "powerpoint": ("POWERPNT.EXE",),
+        "outlook": ("OUTLOOK.EXE",), "onenote": ("ONENOTE.EXE",), "vlc": ("vlc.exe",),
+        "pycharm": ("pycharm64.exe",), "postman": ("Postman.exe",), "docker": ("Docker Desktop.exe",),
+    }
+
+    # How long a freshly launched process gets before "it exited" counts as a failure.
+    _LAUNCH_GRACE_SECONDS = 0.8
+
     def __init__(self, *, dry_run: bool = False) -> None:
         self._dry_run = dry_run
 
@@ -144,6 +161,12 @@ class ApplicationAction:
             # A plan, not a launch: independent of what this machine has installed.
             return ExecutionResult(True, f"I would open {display}.")
 
+        running = self._running_image(application)
+        if running:
+            focused = self._bring_to_front(display)
+            note = " I brought it to the front." if focused else ""
+            return ExecutionResult(True, f"{display} is already open.{note}")
+
         for cmd in candidates:
             # ms-* URIs are handed to the shell by explorer.exe
             if cmd.endswith(":"):
@@ -154,11 +177,9 @@ class ApplicationAction:
                     continue
             exe = shutil.which(cmd)
             if exe:
-                try:
-                    subprocess.Popen([exe], shell=False)
-                    return ExecutionResult(True, f"Opening {display}.")
-                except OSError:
-                    continue
+                result = self._start([exe], display)
+                if result is not None:
+                    return result
 
         # Known app that isn't on PATH (Chrome, Spotify, ...): use its Start
         # Menu shortcut. This is still the allow-listed app, so no confirmation.
@@ -193,14 +214,73 @@ class ApplicationAction:
         """Launch something previously returned by ``discover``."""
         if self._dry_run:
             return ExecutionResult(True, f"I would open {app.display}.")
-        try:
-            if app.kind == "shortcut":
+        if app.kind == "shortcut":
+            try:
                 os.startfile(app.path)  # type: ignore[attr-defined]
-            else:
-                subprocess.Popen([str(app.path)], shell=False)
-            return ExecutionResult(True, f"Opening {app.display}.")
-        except OSError as exc:
-            return ExecutionResult(False, f"I found {app.display}, but Windows could not open it: {exc}")
+                return ExecutionResult(True, f"Opening {app.display}.")
+            except OSError as exc:
+                return ExecutionResult(False, f"I found {app.display}, but Windows could not open it: {exc}")
+        result = self._start([str(app.path)], app.display)
+        return result if result is not None else ExecutionResult(False, f"I found {app.display}, but it failed to start.")
+
+    def _start(self, command: list[str], display: str) -> ExecutionResult | None:
+        """Start *command*; None if it couldn't be started at all (caller tries the next candidate)."""
+        try:
+            process = subprocess.Popen(command, shell=False)
+        except OSError:
+            return None
+        # A launcher that hands off to a running instance exits 0 at once (Chrome,
+        # VS Code); a crash on startup exits non-zero. Only the latter is a failure.
+        time.sleep(self._LAUNCH_GRACE_SECONDS)
+        code = process.poll()
+        if code not in (None, 0):
+            return ExecutionResult(False, f"{display} appears to have failed to start (exit code {code}).")
+        return ExecutionResult(True, f"Opening {display}.")
+
+    # ------------------------------------------------------------------ #
+    # Running-instance detection                                           #
+    # ------------------------------------------------------------------ #
+
+    @classmethod
+    def _running_image(cls, application: str) -> str | None:
+        images = cls._PROCESSES.get(application)
+        if not images:
+            return None
+        try:
+            import psutil
+        except ImportError:
+            return None
+        wanted = {image.lower() for image in images}
+        for process in psutil.process_iter(["name"]):
+            name = (process.info.get("name") or "").lower()
+            if name in wanted:
+                return name
+        return None
+
+    @staticmethod
+    def _bring_to_front(display: str) -> bool:
+        """Best effort: focus the first visible window whose title mentions the app."""
+        try:
+            import win32con
+            import win32gui
+        except ImportError:
+            return False
+        wanted = display.lower()
+        found: list[int] = []
+
+        def collect(hwnd: int, _extra: object) -> None:
+            if win32gui.IsWindowVisible(hwnd) and wanted in win32gui.GetWindowText(hwnd).lower():
+                found.append(hwnd)
+
+        try:
+            win32gui.EnumWindows(collect, None)
+            if not found:
+                return False
+            win32gui.ShowWindow(found[0], win32con.SW_RESTORE)
+            win32gui.SetForegroundWindow(found[0])
+            return True
+        except Exception:
+            return False
 
     # ------------------------------------------------------------------ #
     # Helpers                                                              #

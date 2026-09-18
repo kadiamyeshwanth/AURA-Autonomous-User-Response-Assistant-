@@ -5,6 +5,55 @@ is next. The full roadmap is at the bottom.
 
 ---
 
+## 2026-09-19 — Week 5: in-process speech, lip sync, robustness
+
+### Speech (`aura/voice/text_to_speech.py`)
+
+SAPI now runs in-process through comtypes: text is rendered to PCM (a 5 s
+sentence in ~20 ms) and played by AURA itself through sounddevice. That
+gives a queue (utterances no longer overlap), `stop()` to cut speech off,
+and a loudness reading every 30 ms that drives the avatar's mouth via
+`DesktopWindow.mouth_level` → `AvatarCharacter.set_mouth_open` — the lip
+sync the plan's V7 asked for. `tts_voice` and `tts_rate` settings are read
+(any installed Windows voice, e.g. "zira"). MME output uses low latency;
+completion is signalled from the audio callback because
+`finished_callback` does not fire on this host API. The PowerShell path
+remains as a fallback with a simple open/close mouth.
+
+### Endpointing in real rooms
+
+The first microphone test ran every capture to the 10 s cap because ambient
+noise (median ~310 RMS, peaks ~830) exceeded the fixed threshold. The
+endpointer now seeds its floor from the level the listener tracks while
+idle, follows the room's average, tolerates spikes in the trailing window,
+discards starts shorter than 250 ms, and logs speech length, peak and
+threshold for every capture.
+
+### Robustness
+
+- One desktop instance at a time (named mutex) — the same test had two
+  AURAs answering because a stray background instance was still running.
+- Voice loop crash guard: a transcriber, detector or callback failure logs
+  and continues instead of ending voice control for the session.
+- Uncaught exceptions are logged; no console handler under pythonw.
+- "Chrome is already open. I brought it to the front." instead of a second
+  copy, for single-window apps; a launch that exits non-zero within 0.8 s is
+  reported as failed.
+- Timer and reminder speech sets the SPEAKING state.
+
+### Verification
+
+94 tests. Live: the speaker queues, meters (max level 1.0, closes to 0.0)
+and interrupts (1.3 s); three silent captures on the real microphone time
+out with 0.0 s of speech; Chrome is detected as running.
+
+### Next (Week 6)
+
+Packaging: pyproject, PyInstaller one-dir build, Inno Setup installer,
+first-run wizard (microphone, model download), README/privacy.
+
+---
+
 ## 2026-09-18 — Week 3: offline voice pipeline
 
 ### One microphone owner
@@ -145,11 +194,10 @@ passing. Documented the code in `architecture.md` (since rewritten).
 | 1 | Safety, git, test isolation, CI | done |
 | 2 | Hybrid NLU: parser rewrite, context, LLM fallback | done |
 | 3 | Voice: audio manager, local wake word, offline STT, ack, timeouts | done |
-| 5 | In-process TTS, speech queue, lip sync, robustness (single instance, crash guard, "already open") | |
+| 5 | In-process TTS, speech queue, lip sync, robustness (single instance, crash guard, "already open") | done |
 | 6 | Packaging: pyproject, PyInstaller, Inno Setup, first-run wizard, README/privacy | |
 | then | Roadmap phases 2–4: project launcher, git workflow, daily briefing, screen awareness, calendar | |
 
-Known gaps to keep in view: `tts_voice` and `theme` settings are not read
-yet; the avatar's `set_mouth_open` is never driven; "AURA open chrome" said
+Known gaps to keep in view: the `theme` setting is not read yet; "AURA open chrome" said
 in one breath is not captured (the wake word must be followed by a pause);
 `test_mic.py` is a scratch file that still needs PyAudio; `.venv` is empty.

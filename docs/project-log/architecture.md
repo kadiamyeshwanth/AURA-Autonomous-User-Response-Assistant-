@@ -1,6 +1,6 @@
 # AURA Architecture Reference
 
-Updated 2026-09-18 after the week-3 voice work.
+Updated 2026-09-19 after the week-5 speech and robustness work.
 
 ## The path of one utterance
 
@@ -74,8 +74,10 @@ launches are `OPEN_DISCOVERED_APPLICATION`, always confirmed.
 All return `ExecutionResult(success, response, path)`; `path` lets the
 assistant remember what was touched. Every module honours `dry_run`.
 
-- `applications.py` — known allow-list launch; `discover()` resolves unknown
-  names without launching (refuses executables under `C:\Windows`, ranks
+- `applications.py` — known allow-list launch (single-window apps that are
+  already running are brought to the front instead of started again; a
+  launch that exits non-zero within 0.8 s is reported); `discover()`
+  resolves unknown names without launching (refuses executables under `C:\Windows`, ranks
   Start Menu shortcuts exact > prefix > substring, skips uninstallers);
   `launch()` runs a `DiscoveredApplication`.
 - `browser.py` — default browser, web search, YouTube.
@@ -141,13 +143,17 @@ AudioManager (one sounddevice stream, 30 ms frames @ 16 kHz)
 - `listener.py` — `VoiceListener`: wake → ack → capture → transcribe, plus
   `capture_once()` for the Start button, `mute()/unmute()` around TTS,
   `restart_audio()` when the device changes, timeouts back to idle.
-- `text_to_speech.py` — Windows SAPI via PowerShell, with before/after hooks
-  that mute the listener.
+- `text_to_speech.py` — `WindowsTextToSpeech`: in-process SAPI (comtypes)
+  renders PCM, a worker thread plays it through sounddevice one utterance
+  at a time, `on_level` reports loudness every 30 ms for lip sync,
+  `stop()` interrupts; before/after hooks mute the listener. PowerShell
+  SAPI is the fallback.
 
 ## UI and avatar
 
 - `ui/desktop_window.py` — frameless PySide6 window: avatar, glass bubble,
-  Start button, right-click text entry; Qt signals bridge worker threads.
+  Start button, right-click text entry; Qt signals bridge worker threads,
+  including `mouth_level` from the speaker to the avatar.
 - `ui/system_tray.py`, `ui/settings_panel.py`.
 - `avatar/character.py` + `animation_manager.py` — procedural orb with
   idle/listening/thinking/executing/speaking/success/error looks.
@@ -160,7 +166,7 @@ for tests. Keys in use: `wake_word_enabled`, `microphone_index`,
 `avatar_visible`, `avatar_x/y`, `avatar_size`, `debug_mode`,
 `startup_greeting`, `confirm_dangerous_actions`, `ollama_model`,
 `openai_model`, `llm_intent_enabled`, `wake_word`, `wake_ack`, `stt_engine`,
-`whisper_model`. (`tts_voice`, `theme` exist but are not read yet.)
+`whisper_model`, `tts_voice`, `tts_rate`. (`theme` exists but is not read yet.)
 
 ## Tests (`tests/`)
 

@@ -150,24 +150,36 @@ class VoiceListener:
             frame = self.audio.read(timeout=0.5)
             if frame is None:
                 continue
-            level = rms(frame)
-            self._ambient += (level - self._ambient) * (0.2 if level < self._ambient else 0.005)
-
-            if self._capture_requested.is_set():
-                self._capture_requested.clear()
-                self._capture_and_dispatch(acknowledge=False)
-                continue
-
-            if self.muted or not self.wake_word_active:
-                continue
             try:
-                heard = self.wake.feed(frame)  # type: ignore[union-attr]
-            except Exception as exc:
-                logger.warning("Wake-word detector failed: %s", exc)
-                heard = False
-            if heard:
-                logger.info("Wake word heard")
-                self._capture_and_dispatch(acknowledge=True)
+                self._handle_frame(frame)
+            except Exception:
+                # Crash guard: a transcriber, detector or callback failure must
+                # not end voice control for the rest of the session.
+                logger.exception("Voice loop error; continuing")
+                self._capturing = False
+                self.on_status("Something went wrong while listening. Try again.")
+                self.on_idle()
+                time.sleep(0.5)
+
+    def _handle_frame(self, frame) -> None:
+        level = rms(frame)
+        self._ambient += (level - self._ambient) * (0.2 if level < self._ambient else 0.005)
+
+        if self._capture_requested.is_set():
+            self._capture_requested.clear()
+            self._capture_and_dispatch(acknowledge=False)
+            return
+
+        if self.muted or not self.wake_word_active:
+            return
+        try:
+            heard = self.wake.feed(frame)  # type: ignore[union-attr]
+        except Exception as exc:
+            logger.warning("Wake-word detector failed: %s", exc)
+            heard = False
+        if heard:
+            logger.info("Wake word heard")
+            self._capture_and_dispatch(acknowledge=True)
 
     def _acknowledge(self) -> None:
         ack = str(self.settings.get("wake_ack", "Yes?") or "").strip()

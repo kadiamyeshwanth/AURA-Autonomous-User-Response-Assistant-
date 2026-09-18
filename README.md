@@ -27,8 +27,9 @@ read-only git commands, local (Ollama) or OpenAI conversation, and a
 procedural avatar with seven states.
 
 Voice is offline by default: a Vosk keyword spotter for the wake word and
-Whisper (`base.en`) for commands, both running locally. Not yet: lip sync,
-an installer. See `docs/project-log/session-log.md` for the roadmap.
+Whisper (`base.en`) for commands, both running locally; speech output is
+Windows SAPI in-process, and the avatar's mouth follows it. Not yet: an
+installer. See `docs/project-log/session-log.md` for the roadmap.
 
 ## Run it
 
@@ -86,7 +87,7 @@ Every action passes `aura/security/policy.py`:
   `stt_engine` to `google` to choose that explicitly.
 - With `OPENAI_API_KEY` set, conversation text (and recent history) goes to
   OpenAI. Without it, Ollama answers locally.
-- Text-to-speech is Windows SAPI, local.
+- Text-to-speech is Windows SAPI, local (`tts_voice` picks any installed voice).
 
 ## Data
 

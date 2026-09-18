@@ -36,6 +36,7 @@ class DesktopWindow(QWidget):
     state_changed = Signal(object)
     response_ready = Signal(str)
     voice_command_ready = Signal(object)
+    mouth_level = Signal(float)  # 0..1 loudness from the speaker, drives lip sync
 
     def __init__(self, assistant: Assistant, listener: VoiceListener, parent=None) -> None:
         super().__init__(parent)
@@ -65,6 +66,7 @@ class DesktopWindow(QWidget):
         self.state_changed.connect(self._auto_show)
         self.response_ready.connect(self.show_response)
         self.voice_command_ready.connect(self._on_voice_command)
+        self.mouth_level.connect(self.avatar.set_mouth_open)
 
     # ------------------------------------------------------------------ #
     # Public API                                                           #
@@ -230,6 +232,10 @@ class DesktopWindow(QWidget):
     def report_voice_status(self, text: str) -> None:
         """Safe bridge for feedback emitted by the listener thread."""
         self.response_ready.emit(text)
+
+    def report_mouth_level(self, level: float) -> None:
+        """Safe bridge from the speaker's audio thread to the avatar."""
+        self.mouth_level.emit(level)
 
     def submit_voice_command(self, transcription) -> None:
         self.voice_command_ready.emit(transcription)

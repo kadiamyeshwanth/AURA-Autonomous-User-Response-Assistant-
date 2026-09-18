@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import logging.handlers
+import sys
 from aura.config.paths import aura_home
 
 
@@ -18,10 +19,12 @@ def setup_logging(debug: bool = False) -> None:
     root = logging.getLogger()
     root.setLevel(level)
 
-    # Console handler
-    console = logging.StreamHandler()
-    console.setLevel(level)
-    console.setFormatter(logging.Formatter(fmt, datefmt))
+    # Console handler (absent under pythonw.exe, where stderr is None)
+    console = None
+    if sys.stderr is not None:
+        console = logging.StreamHandler()
+        console.setLevel(level)
+        console.setFormatter(logging.Formatter(fmt, datefmt))
 
     # Rotating file handler (5 MB × 3 files)
     file_handler = logging.handlers.RotatingFileHandler(
@@ -30,7 +33,8 @@ def setup_logging(debug: bool = False) -> None:
     file_handler.setLevel(logging.DEBUG)  # always verbose in file
     file_handler.setFormatter(logging.Formatter(fmt, datefmt))
 
-    root.addHandler(console)
+    if console is not None:
+        root.addHandler(console)
     root.addHandler(file_handler)
 
     logging.getLogger(__name__).info(

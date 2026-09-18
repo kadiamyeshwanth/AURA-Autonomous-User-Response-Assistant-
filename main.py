@@ -22,6 +22,11 @@ def greeting() -> str:
     return f"Good {part}. I'm AURA. Ready when you are."
 
 
+def _log_uncaught(exc_type, exc, tb) -> None:
+    """Uncaught exceptions go to the log instead of vanishing under pythonw."""
+    logging.getLogger("aura").critical("Uncaught exception", exc_info=(exc_type, exc, tb))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="AURA - Autonomous User Response Assistant")
     parser.add_argument("--text", help="Run a single text command and exit")
@@ -31,6 +36,7 @@ def main() -> int:
 
     settings = get_settings()
     setup_logging(debug=settings.get("debug_mode", False))
+    sys.excepthook = _log_uncaught
 
     if args.startup:
         startup.register_startup()
@@ -85,11 +91,20 @@ def main() -> int:
         on_status=on_voice_status,
     )
 
-    # The listener is muted while AURA speaks so it never hears itself.
+    # The listener is muted while AURA speaks so it never hears itself, and
+    # the speaker's loudness drives the avatar's mouth.
     speaker = WindowsTextToSpeech(
         before=lambda: listener.mute() if listener else None,
         after=lambda: listener.unmute() if listener else None,
+        on_level=lambda level: window.report_mouth_level(level) if window else None,
+        voice=settings.get("tts_voice", "default"),
+        rate=int(settings.get("tts_rate", 0) or 0),
     )
+
+    def say(text: str) -> None:
+        """Speak from a background event (timer, reminder) with the right avatar state."""
+        assistant.state.set(AssistantState.SPEAKING)
+        speaker.speak_async(text, lambda: assistant.state.set(AssistantState.IDLE))
 
     def on_listening() -> None:
         assistant.state.set(AssistantState.LISTENING)
@@ -134,7 +149,7 @@ def main() -> int:
         window.show()
     tray.show()
 
-    assistant.on_timer_fired = lambda msg: speaker.speak_async(msg, lambda: None)
+    assistant.on_timer_fired = say
     window.set_speaker(speaker)
 
     listener.start()
@@ -147,6 +162,7 @@ def main() -> int:
 
     exit_code = app.exec()
     listener.stop()
+    speaker.shutdown()
     instance.release()
     return exit_code
 
