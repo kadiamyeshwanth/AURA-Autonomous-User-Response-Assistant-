@@ -28,9 +28,23 @@ class SafetyRegressionTests(IsolatedAuraTestCase):
         assistant = Assistant(dry_run=True)
         assistant._pending_intent = Intent("DELETE_FILE", query="C:/example.txt")
         assistant._pending_confirmation_msg = "That will move the item to the Recycle Bin. Are you sure?"
-        result = assistant.handle("yes please")
+        result = assistant.handle("hmm")
         self.assertTrue(result.requires_confirmation)
         self.assertIn("Recycle Bin", result.response)
+
+    def test_polite_yes_and_no_are_understood(self):
+        for phrase, expected in [("yes please", True), ("Yeah, go ahead", True), ("no thanks", False),
+                                 ("never mind", False), ("what?", None), ("open chrome", None)]:
+            with self.subTest(phrase=phrase):
+                self.assertIs(Assistant._confirmation_decision(phrase), expected)
+
+    def test_a_new_command_cancels_a_pending_confirmation(self):
+        assistant = Assistant(dry_run=True)
+        assistant.handle("shutdown")
+        self.assertIsNotNone(assistant._pending_intent)
+        result = assistant.handle("what time is it")
+        self.assertIsNone(assistant._pending_intent)
+        self.assertTrue(result.response.startswith("Cancelled that. It is "))
 
     def test_destructive_actions_always_require_confirmation(self):
         decision = SecurityPolicy().evaluate(Intent("DELETE_FILE"), confirmations_enabled=False)

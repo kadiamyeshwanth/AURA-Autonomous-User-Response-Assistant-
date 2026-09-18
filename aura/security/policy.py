@@ -75,11 +75,14 @@ class SecurityPolicy:
     @staticmethod
     def _confirm_message(name: str, intent: Intent) -> str:
         messages = {
-            "RENAME_FILE": "Are you sure you want me to rename that file?",
-            "DELETE_FILE": "That will move the item to the Recycle Bin. Are you sure?",
-            "MOVE_FILE": "Are you sure you want me to move that file?",
+            "RENAME_FILE": f"Rename {intent.query} to {intent.destination}?",
+            "DELETE_FILE": f"That will move {intent.query} to the Recycle Bin. Are you sure?",
+            "MOVE_FILE": f"Move {intent.query} to {intent.destination}?",
             "SIGN_OUT": "Are you sure you want to sign out?",
             "CLOSE_APPLICATION": f"Close {intent.application or 'that application'}? Unsaved work will be prompted for, not lost.",
+            "CREATE_FOLDER": f"Create a folder called '{intent.query or 'New Folder'}'{' inside ' + intent.destination if intent.destination else ''}?",
+            "CREATE_FILE": f"Create a file called '{intent.query or 'new_file.txt'}'{' inside ' + intent.destination if intent.destination else ''}?",
+            "GIT_COMMAND": f"Run 'git {intent.query}' in the current project?",
             "CLEAR_TASKS": "That will clear your whole task list. Are you sure?",
             "OPEN_DISCOVERED_APPLICATION": (
                 f"'{intent.application}' isn't an app I know. I found {intent.value} on your computer. "

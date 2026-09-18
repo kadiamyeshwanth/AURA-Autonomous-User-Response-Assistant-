@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from aura.conversation.local_responder import LocalAIConversation
 from aura.conversation.responder import ConversationResponder
 from aura.core.command_planner import CommandPlanner
 from aura.core.audit import CommandAudit
+from aura.core.context import ConversationContext
 from aura.core.models import ActionResult, AssistantState, Intent, RiskLevel
 from aura.core.state_manager import StateManager
 from aura.memory.long_term import LongTermMemory
@@ -64,6 +66,7 @@ class Assistant:
         # Memory
         self.short_term = ShortTermMemory(maxlen=10)
         self.long_term = LongTermMemory()
+        self.context = ConversationContext()
 
         # Conversation backends
         self._conversation = ConversationResponder()
@@ -91,19 +94,30 @@ class Assistant:
         self.short_term.add("user", text)
         self.state.set(AssistantState.THINKING)
 
-        # --- Confirmation response path ---
-        if self._pending_intent is not None:
-            result = self._handle_confirmation(text)
-            self._finish_turn(text, "CONFIRMATION", result)
-            return result
-
         # --- Workflows take priority over ordinary parsing.  Their steps still
         # pass through the same planner and safety policy as spoken commands.
         workflow = self._workflows.match(text)
         intents = list(workflow.steps) if workflow else self._parser.parse_multiple(text)
-        logger.info("Parsed intents: %s", intents)
 
+        # --- Confirmation response path ---
+        prefix = ""
+        if self._pending_intent is not None:
+            decision = self._confirmation_decision(text)
+            new_command = decision is None and (workflow or intents[0].name != "UNKNOWN" or len(text.split()) > 3)
+            if not new_command:
+                result = self._handle_confirmation(decision)
+                self._finish_turn(text, "CONFIRMATION", result)
+                return result
+            # A different command arrived: the pending action is abandoned, not kept forever.
+            self._pending_intent = None
+            self._pending_confirmation_msg = ""
+            prefix = "Cancelled that. "
+
+        logger.info("Parsed intents: %s", intents)
         result = self._planner.plan_and_execute(intents)
+        if prefix:
+            result = ActionResult(result.success, prefix + result.response, result.state,
+                                  result.requires_confirmation, result.confirmation_intent)
         audit_intent = f"WORKFLOW:{workflow.name}" if workflow else ",".join(intent.name for intent in intents)
         self._finish_turn(text, audit_intent, result)
         return result
@@ -117,10 +131,26 @@ class Assistant:
     # Confirmation flow                                                    #
     # ------------------------------------------------------------------ #
 
-    def _handle_confirmation(self, text: str) -> ActionResult:
-        normalised = text.lower().strip()
-        yes = normalised in {"yes", "yeah", "yep", "sure", "confirm", "do it", "proceed", "ok", "okay"}
-        no = normalised in {"no", "nope", "cancel", "stop", "never mind", "nevermind", "abort"}
+    _YES_WORDS = frozenset({"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "proceed", "affirmative", "correct"})
+    _NO_WORDS = frozenset({"no", "nope", "cancel", "stop", "abort", "negative", "dont", "don't"})
+
+    @classmethod
+    def _confirmation_decision(cls, text: str) -> bool | None:
+        """True for yes, False for no, None when the reply is neither."""
+        n = re.sub(r"\b(?:please|aura|thanks|thank you)\b", " ", text.lower())
+        n = re.sub(r"[^a-z' ]", " ", n)
+        words = n.split()
+        if not words:
+            return None
+        if words[0] in cls._YES_WORDS or n.strip().startswith(("go ahead", "do it")):
+            return True
+        if words[0] in cls._NO_WORDS or n.strip().startswith(("never mind", "nevermind")):
+            return False
+        return None
+
+    def _handle_confirmation(self, decision: bool | None) -> ActionResult:
+        yes = decision is True
+        no = decision is False
 
         intent = self._pending_intent
         self._pending_intent = None
@@ -128,7 +158,7 @@ class Assistant:
         if yes:
             self._pending_confirmation_msg = ""
             self.state.set(AssistantState.EXECUTING)
-            result = self._run_action(intent)  # type: ignore[arg-type]
+            result = self._remember_result(self._run_action(intent))  # type: ignore[arg-type]
             final_state = AssistantState.SUCCESS if result.success else AssistantState.ERROR
             self.state.set(final_state)
             return ActionResult(result.success, result.response, final_state)
@@ -174,6 +204,12 @@ class Assistant:
                 self.state.set(AssistantState.ERROR)
                 return ActionResult(False, "I couldn't find that application on your computer.", AssistantState.ERROR)
 
+        # --- "this file" / "that" / "it" → whatever the last turn was about.
+        resolved = self._resolve_references(intent)
+        if isinstance(resolved, ActionResult):
+            return resolved
+        intent = resolved
+
         # --- Preflight: refuse outright before asking for confirmation, so the
         # user never approves something that would be rejected anyway.
         refusal = self._preflight(intent)
@@ -199,12 +235,40 @@ class Assistant:
             )
 
         self.state.set(AssistantState.EXECUTING)
-        result = self._run_action(intent)
+        result = self._remember_result(self._run_action(intent))
         final_state = AssistantState.SUCCESS if result.success else AssistantState.ERROR
         self.state.set(final_state)
         return ActionResult(result.success, result.response, final_state)
 
+    def _resolve_references(self, intent: Intent) -> Intent | ActionResult:
+        """Replace pronoun placeholders with concrete targets from context."""
+        if intent.name in {"DELETE_FILE", "RENAME_FILE", "MOVE_FILE"} and self.context.is_placeholder(intent.query):
+            path = self.context.resolve_path(intent.query)
+            if path is None:
+                self.state.set(AssistantState.ERROR)
+                return ActionResult(False, "Which file do you mean? Find it first, or say its full path.", AssistantState.ERROR)
+            return Intent(intent.name, application=intent.application, query=path, key=intent.key,
+                          value=intent.value, destination=intent.destination)
+        if intent.name == "FORGET" and self.context.is_placeholder(intent.key):
+            if not self.context.last_memory_key:
+                self.state.set(AssistantState.ERROR)
+                return ActionResult(False, "Forget what? Tell me the thing to forget, or ask what I remember.", AssistantState.ERROR)
+            return Intent("FORGET", key=self.context.last_memory_key)
+        return intent
+
+    def _remember_result(self, result: ExecutionResult) -> ExecutionResult:
+        if result.success and result.path:
+            self.context.last_path = Path(result.path)
+        return result
+
     def _preflight(self, intent: Intent) -> str | None:
+        if intent.name in {"CREATE_FOLDER", "CREATE_FILE"} and intent.destination:
+            if self._files.resolve_location(intent.destination, self.long_term.recall(intent.destination)) is None:
+                return f"I couldn't find a folder called '{intent.destination}' to put that in."
+        if intent.name == "RENAME_FILE" and not intent.destination:
+            return "What should I rename it to? Say: rename [file] to [new name]."
+        if intent.name == "MOVE_FILE" and not intent.destination:
+            return "Where should I move it? Say: move [file] to [folder]."
         if intent.name == "CLOSE_APPLICATION":
             return self._window.refusal(intent.application or "")
         if intent.name == "GIT_COMMAND":
@@ -252,6 +316,9 @@ class Assistant:
 
         # ---- Browser / Web ----
         if n == "OPEN_BROWSER":
+            browser = app or self.long_term.recall("browser")
+            if browser and ApplicationAction.is_known(browser):
+                return self._applications.open(browser)
             return self._browser.open("https://www.google.com", "Opening your browser.", planned="open your browser")
         if n == "SEARCH_WEB":
             return self._browser.search(query)
@@ -331,12 +398,19 @@ class Assistant:
             return self._media.prev_track()
 
         # ---- File operations ----
-        if n == "CREATE_FOLDER":
-            return self._files.create_folder(query or "New Folder")
-        if n == "CREATE_FILE":
-            return self._files.create_file(query or "new_file.txt")
+        if n in {"CREATE_FOLDER", "CREATE_FILE"}:
+            parent = None
+            if intent.destination:
+                parent = self._files.resolve_location(intent.destination, self.long_term.recall(intent.destination))
+                if parent is None:
+                    return ExecutionResult(False, f"I couldn't find a folder called '{intent.destination}' to put that in.")
+            if n == "CREATE_FOLDER":
+                return self._files.create_folder(query or "New Folder", parent)
+            return self._files.create_file(query or "new_file.txt", parent)
         if n == "FIND_FILE":
             return self._files.find_file(query)
+        if n == "FIND_RECENT":
+            return self._files.recent_files(query or "today")
         if n == "DELETE_FILE":
             return self._files.delete_file(query)
         if n == "RENAME_FILE":
@@ -354,9 +428,13 @@ class Assistant:
             value = intent.value or query
             if intent.key and intent.value:
                 self.long_term.remember(intent.key, intent.value)
+                self.context.last_memory_key = intent.key
+                if intent.key == "browser":
+                    return ExecutionResult(True, f"Got it. I'll use {self._applications.display_name(intent.value)} as your browser.")
                 return ExecutionResult(True, f"Got it. I'll remember that your {intent.key} is {intent.value}.")
             # Fallback: store full sentence
             self.long_term.remember(query, query)
+            self.context.last_memory_key = query
             return ExecutionResult(True, f"Got it. I've stored: '{query}'.")
         if n == "RECALL":
             val = self.long_term.recall(intent.key or query)
@@ -379,10 +457,17 @@ class Assistant:
 
         # ---- Memory path open ----
         if n == "OPEN_MEMORY_PATH":
-            stored = self.long_term.recall(query)
+            stored = self._recall_path(query)
             if stored:
+                target = Path(stored).expanduser()
+                if target.is_file():
+                    return self._files.find_file(target.stem, search_root=str(target.parent))
                 return self._files.open_folder(stored)
-            return ExecutionResult(False, f"I don't remember a path for '{query}'. You can say: remember that my {query} is [path].")
+            # Not remembered: maybe it's a file ("open my resume").
+            found = self._files.find_file(query)
+            if found.success:
+                return found
+            return ExecutionResult(False, f"I don't remember a path for '{query}' and couldn't find a matching file. You can say: remember that my {query} is [path].")
 
         # ---- Developer ----
         if n == "GIT_STATUS":
@@ -412,6 +497,20 @@ class Assistant:
 
         # Fallback
         return ExecutionResult(False, f"I don't know how to handle '{n}' yet.")
+
+    def _recall_path(self, query: str) -> str | None:
+        """Look a phrase up in long-term memory, tolerating "folder"/"project" suffixes."""
+        base = query.strip().lower()
+        candidates = [base, f"{base} folder", f"{base} project", f"{base} path"]
+        for suffix in (" folder", " directory", " path", " project"):
+            if base.endswith(suffix):
+                candidates.append(base[: -len(suffix)])
+        for key in candidates:
+            value = self.long_term.recall(key)
+            if value:
+                return value
+        hits = self.long_term.search(base)
+        return next(iter(hits.values()), None) if len(hits) == 1 else None
 
     # ------------------------------------------------------------------ #
     # Conversation fallback                                                #

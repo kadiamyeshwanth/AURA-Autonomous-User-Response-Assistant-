@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from aura.actions.results import ExecutionResult
@@ -50,11 +50,14 @@ class ProductivityAction:
     # ------------------------------------------------------------------ #
 
     def set_reminder(self, message: str, when: str, callback=None) -> ExecutionResult:
-        """Set a simple time-based reminder."""
+        """Set a reminder for a duration ("10 minutes") or a clock time ("8 PM")."""
         seconds = self._parse_duration(when)
+        absolute = seconds is None
+        if absolute:
+            seconds = self._seconds_until(when)
         if seconds is None:
-            return ExecutionResult(False, f"I couldn't parse the time '{when}' for the reminder.")
-        label = self._human_duration(seconds)
+            return ExecutionResult(False, f"I couldn't understand the time '{when}'. Try 'in 10 minutes' or 'at 8 pm'.")
+        label = f"at {when.strip()}" if absolute else f"in {self._human_duration(seconds)}"
 
         def _fire():
             msg = f"Reminder: {message}"
@@ -66,7 +69,8 @@ class ProductivityAction:
         t.daemon = True
         t.start()
         self._active_timers.append(t)
-        return ExecutionResult(True, f"I'll remind you to {message} in {label}.")
+        what = "" if message in {"that", "this", "it"} else f" to {message}"
+        return ExecutionResult(True, f"I'll remind you{what} {label}.")
 
     # ------------------------------------------------------------------ #
     # Focus / Pomodoro                                                     #
@@ -118,6 +122,35 @@ class ProductivityAction:
         if unit.startswith("min"):
             return n * 60
         return n * 3600
+
+    @staticmethod
+    def _seconds_until(text: str) -> int | None:
+        """Seconds from now until the next occurrence of a clock time like '8 pm', '8:30', '20:00', 'noon'."""
+        import re
+        lowered = text.strip().lower().replace(".", "")
+        if lowered == "noon":
+            hour, minute = 12, 0
+        elif lowered == "midnight":
+            hour, minute = 0, 0
+        else:
+            m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", lowered)
+            if not m:
+                return None
+            hour, minute = int(m.group(1)), int(m.group(2) or 0)
+            meridiem = m.group(3)
+            if meridiem == "pm" and hour < 12:
+                hour += 12
+            elif meridiem == "am" and hour == 12:
+                hour = 0
+            elif meridiem is None and hour <= 7:
+                hour += 12  # "at 6" almost always means this evening, not dawn
+        if not (0 <= hour < 24 and 0 <= minute < 60):
+            return None
+        now = datetime.now()
+        target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if target <= now:
+            target += timedelta(days=1)
+        return max(1, int((target - now).total_seconds()))
 
     @staticmethod
     def _human_duration(seconds: int) -> str:

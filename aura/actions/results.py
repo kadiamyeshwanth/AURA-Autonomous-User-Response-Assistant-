@@ -7,3 +7,4 @@ from dataclasses import dataclass
 class ExecutionResult:
     success: bool
     response: str
+    path: str | None = None  # the file/folder an action touched, for follow-ups like "delete it"
