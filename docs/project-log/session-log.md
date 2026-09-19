@@ -5,6 +5,17 @@ is next. The full roadmap is at the bottom.
 
 ---
 
+## 2026-09-19 — Installer compiled
+
+Inno Setup 6.7.3 installed (winget, per-user). Rebuilt `dist/AURA` from the
+current code (`--selftest` passes inside the bundle) and compiled
+`installer/aura.iss` → `installer/Output/AURA-Setup-1.0.0b1.exe` (138 MB,
+LZMA). The user installed it interactively to `E:\Appilcations\AURA`.
+Build output stays git-ignored; bump the version in `aura/__init__.py`,
+`pyproject.toml` and `installer/aura.iss` together for the next release.
+
+---
+
 ## 2026-09-19 — Roadmap Phase 4: planner, notes, safe mode, API
 
 Scope decisions: "agentic loops" became a bounded task planner over AURA's
