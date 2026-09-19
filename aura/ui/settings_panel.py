@@ -51,6 +51,13 @@ class SettingsPanel(QWidget):
         self.chk_wake_word.setChecked(bool(self.settings.get("wake_word_enabled", True)))
         form.addRow("Listen for “AURA”:", self.chk_wake_word)
 
+        self.spn_follow_up = QSpinBox()
+        self.spn_follow_up.setRange(0, 30)
+        self.spn_follow_up.setSuffix(" s")
+        self.spn_follow_up.setValue(int(self.settings.get("follow_up_seconds", 5) or 0))
+        self.spn_follow_up.setToolTip("After a reply, keep listening this long without the wake word (0 = off)")
+        form.addRow("Follow-up window:", self.spn_follow_up)
+
         self.txt_ack = QLineEdit(str(self.settings.get("wake_ack", "Yes?")))
         self.txt_ack.setPlaceholderText("What AURA says after the wake word (blank for nothing)")
         form.addRow("Acknowledgement:", self.txt_ack)
@@ -161,6 +168,7 @@ class SettingsPanel(QWidget):
             s.set("microphone_index", mic_index)
         s.set("wake_word_enabled", self.chk_wake_word.isChecked())
         s.set("wake_ack", self.txt_ack.text().strip())
+        s.set("follow_up_seconds", self.spn_follow_up.value())
         s.set("stt_engine", self.cmb_stt.currentData())
         s.set("tts_voice", self.cmb_voice.currentData())
         s.set("tts_rate", self.spn_rate.value())

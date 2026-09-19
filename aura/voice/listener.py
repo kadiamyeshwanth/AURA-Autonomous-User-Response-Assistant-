@@ -59,6 +59,8 @@ class VoiceListener:
         self._running = False
         self._thread: threading.Thread | None = None
         self._capture_requested = threading.Event()
+        self._follow_up_requested = threading.Event()
+        self._follow_up_seconds = 5.0
         self._restart_requested = threading.Event()
         self._muted = 0
         self._mute_lock = threading.Lock()
@@ -88,6 +90,19 @@ class VoiceListener:
             return False
         self._capture_requested.set()
         return True
+
+    def follow_up(self, seconds: float | None = None) -> None:
+        """Keep listening for a few seconds after AURA has answered, no wake word needed.
+
+        Silence is normal here and just returns to idle quietly; speech is
+        treated as the next command. Used after every reply to a voice
+        command, so "and what about tomorrow?" or "yes" to a confirmation
+        doesn't need another "AURA".
+        """
+        if seconds is not None:
+            self._follow_up_seconds = float(seconds)
+        if self._follow_up_seconds > 0 and not self._capturing:
+            self._follow_up_requested.set()
 
     def restart_audio(self) -> None:
         """Reopen the microphone (after the user picks a different device)."""
@@ -167,7 +182,12 @@ class VoiceListener:
 
         if self._capture_requested.is_set():
             self._capture_requested.clear()
+            self._follow_up_requested.clear()
             self._capture_and_dispatch(acknowledge=False)
+            return
+        if self._follow_up_requested.is_set():
+            self._follow_up_requested.clear()
+            self._capture_and_dispatch(acknowledge=False, follow_up=True)
             return
 
         if self.muted or not self.wake_word_active:
@@ -193,16 +213,17 @@ class VoiceListener:
         finally:
             self.unmute()
 
-    def _capture_and_dispatch(self, *, acknowledge: bool) -> None:
+    def _capture_and_dispatch(self, *, acknowledge: bool, follow_up: bool = False) -> None:
         self._capturing = True
         try:
             self.on_listening()
             if acknowledge:
                 self._acknowledge()
             self.audio.drain()
-            self.on_status("Listening…")
+            self.on_status("Still listening…" if follow_up else "Listening…")
 
-            endpointer = Endpointer(noise_floor=self._ambient)
+            start_timeout = int(self._follow_up_seconds * 1000) if follow_up else 5_000
+            endpointer = Endpointer(noise_floor=self._ambient, start_timeout_ms=start_timeout)
             state = "waiting"
             deadline = time.monotonic() + 20.0  # frames stopped arriving? never hang here
             while self._running and state in {"waiting", "speaking"}:
@@ -219,7 +240,8 @@ class VoiceListener:
                 endpointer.threshold, endpointer.noise_floor,
             )
             if state != "done":
-                self.on_status("I didn't hear a command.")
+                if not follow_up:  # after an answer, silence is the normal case
+                    self.on_status("I didn't hear a command.")
                 self.on_idle()
                 return
 

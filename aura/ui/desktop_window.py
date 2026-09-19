@@ -45,6 +45,7 @@ class DesktopWindow(QWidget):
         self.listener = listener
         self.settings = get_settings()
         self._speaker = None   # set later via set_speaker()
+        self._voice_origin = False  # was the command in flight spoken (→ follow-up window after the reply)?
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -255,7 +256,7 @@ class DesktopWindow(QWidget):
             self.assistant.state.set(AssistantState.IDLE)
             return
         self.show_response(f"Heard: {text}")
-        threading.Thread(target=self._run_typed_command, args=(text,), daemon=True).start()
+        threading.Thread(target=self._run_typed_command, args=(text, True), daemon=True).start()
 
     # ------------------------------------------------------------------ #
     # Typed / Manual Command Handling                                      #
@@ -277,17 +278,25 @@ class DesktopWindow(QWidget):
         self.input_field.hide()
         threading.Thread(target=self._run_typed_command, args=(text,), daemon=True).start()
 
-    def _run_typed_command(self, text: str) -> None:
+    def _run_typed_command(self, text: str, voice: bool = False) -> None:
         result = self.assistant.handle(text)
         # Safely post the response back to the UI thread
         self.response_ready.emit(result.response)
-        # Speak if a speaker is available
-        if self._speaker:
-            self.assistant.state.set(AssistantState.SPEAKING)
-            self._speaker.speak_async(
-                result.response,
-                lambda: self.assistant.state.set(AssistantState.IDLE),
-            )
+        if not self._speaker:
+            return
+        self.assistant.state.set(AssistantState.SPEAKING)
+        seconds = float(self.settings.get("follow_up_seconds", 5) or 0)
+        if result.requires_confirmation:
+            seconds = max(seconds, 8.0)  # a yes/no deserves a moment's thought
+
+        def after_reply() -> None:
+            self.assistant.state.set(AssistantState.IDLE)
+            # Spoken command → keep listening briefly so the next question
+            # (or "yes") doesn't need the wake word again.
+            if voice and seconds > 0:
+                self.listener.follow_up(seconds)
+
+        self._speaker.speak_async(result.response, after_reply)
 
     # ------------------------------------------------------------------ #
     # Window Dragging                                                      #

@@ -289,6 +289,31 @@ class ListenerTests(IsolatedAuraTestCase):
         self.assertEqual(got[-1][0], "idle")
         self.assertIn(("status", "I didn't hear a command."), got)
 
+    def test_follow_up_listens_without_wake_word_or_ack(self):
+        spoken: list[str] = []
+        listener, events = self.make(quiet(5) + loud(20) + quiet(40), wake=FakeWake(10_000),
+                                     speak=lambda t, d: spoken.append(t))
+        listener.follow_up(3)
+        listener.start()
+        try:
+            got = self.collect(events)
+        finally:
+            listener.stop()
+        self.assertEqual(got[-1][0], "command")
+        self.assertIn(("status", "Still listening…"), got)
+        self.assertEqual(spoken, [])  # no "Yes?"
+
+    def test_follow_up_silence_returns_to_idle_quietly(self):
+        listener, events = self.make(quiet(80), wake=FakeWake(10_000))
+        listener.follow_up(1)  # one second of silence ends it
+        listener.start()
+        try:
+            got = self.collect(events, timeout=5.0)
+        finally:
+            listener.stop()
+        self.assertEqual(got[-1][0], "idle")
+        self.assertNotIn(("status", "I didn't hear a command."), got)
+
     def test_muted_listener_ignores_the_wake_word(self):
         wake = FakeWake(2)
         listener, events = self.make(quiet(6), wake=wake)
