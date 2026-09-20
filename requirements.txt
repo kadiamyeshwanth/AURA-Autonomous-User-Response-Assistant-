@@ -15,3 +15,5 @@ vosk>=0.3.45
 faster-whisper>=1.0,<2
 icalendar>=6,<8
 python-dateutil>=2.9,<3
+live2d-py>=0.7,<1
+PyOpenGL>=3.1,<4

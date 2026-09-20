@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLineEdit, QPushButton,
+    QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QSpinBox, QVBoxLayout, QWidget,
 )
 
@@ -81,6 +81,31 @@ class SettingsPanel(QWidget):
         self.spn_rate.setValue(int(self.settings.get("tts_rate", 0) or 0))
         form.addRow("Speaking rate:", self.spn_rate)
         layout.addWidget(voice)
+
+        # ---- Avatar -----------------------------------------------------
+        avatar = QGroupBox("Avatar")
+        form = QFormLayout(avatar)
+        self.cmb_avatar = QComboBox()
+        self.cmb_avatar.addItem("Anime character (Live2D)", "live2d")
+        self.cmb_avatar.addItem("Orb", "orb")
+        self._select(self.cmb_avatar, str(self.settings.get("avatar_style", "live2d")))
+        form.addRow("Style:", self.cmb_avatar)
+        self.cmb_character = QComboBox()
+        for name in ("Haru", "Hiyori", "Mao", "Natori"):
+            self.cmb_character.addItem(name, name)
+        self._select(self.cmb_character, str(self.settings.get("avatar_model", "Haru")))
+        form.addRow("Character:", self.cmb_character)
+        self.spn_zoom = QSpinBox()
+        self.spn_zoom.setRange(10, 40)
+        self.spn_zoom.setSuffix(" /10")
+        self.spn_zoom.setValue(int(float(self.settings.get("avatar_zoom", 2.5)) * 10))
+        self.spn_zoom.setToolTip("Framing: 10 = full body, 25 = bust, 40 = face")
+        form.addRow("Zoom:", self.spn_zoom)
+        self.lbl_avatar_note = QLabel("Changes to the avatar apply after restarting AURA. "
+                                      "Characters download on first use (a few MB).")
+        self.lbl_avatar_note.setWordWrap(True)
+        form.addRow("", self.lbl_avatar_note)
+        layout.addWidget(avatar)
 
         # ---- Behaviour --------------------------------------------------
         behaviour = QGroupBox("Behaviour")
@@ -166,6 +191,11 @@ class SettingsPanel(QWidget):
         mic_changed = mic_index is not None and mic_index != s.get("microphone_index")
         if mic_index is not None:
             s.set("microphone_index", mic_index)
+        s.set("avatar_style", self.cmb_avatar.currentData())
+        s.set("avatar_model", self.cmb_character.currentData())
+        zoom = self.spn_zoom.value() / 10
+        s.set("avatar_zoom", zoom)
+        s.set("avatar_offset_y", round(-0.6 * (zoom - 1.0), 2))  # keep the head in frame as zoom changes
         s.set("wake_word_enabled", self.chk_wake_word.isChecked())
         s.set("wake_ack", self.txt_ack.text().strip())
         s.set("follow_up_seconds", self.spn_follow_up.value())

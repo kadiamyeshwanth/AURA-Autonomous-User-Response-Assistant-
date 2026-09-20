@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Live2D anime character as the avatar (Haru/Hiyori/Mao/Natori samples,
+  downloaded on first use), with expressions per state, lip sync, idle
+  motions and cursor tracking; orb fallback.
+- Follow-up window: after a spoken reply AURA keeps listening a few seconds
+  without the wake word.
+
 - Projects by name: "open my BTP project" resolves from memory or the
   project roots, remembers the path, and sets the current project.
 - Git by voice: create/switch branch, commit (stages everything), push,

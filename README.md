@@ -31,7 +31,8 @@ pages for the current project, screen awareness ("what is this error?" —
 answered from a screenshot by the local model), multi-step requests the
 local model plans and reads back before running, questions answered from
 your own notes, a safe mode, a local HTTP API, local (Ollama) or OpenAI
-conversation, and a procedural avatar with seven states.
+conversation, and an animated anime character (Live2D) as the avatar — with an
+orb fallback.
 
 Voice is offline by default: a Vosk keyword spotter for the wake word and
 Whisper (`base.en`) for commands, both running locally; speech output is
@@ -105,6 +106,20 @@ Every action passes `aura/security/policy.py`:
   the iCal address you gave it; GitHub features only open pages in your
   browser.
 - Text-to-speech is Windows SAPI, local (`tts_voice` picks any installed voice).
+
+## The character
+
+The avatar is a rigged Live2D character. On first launch AURA downloads one
+of Live2D's official sample characters (Haru by default; Hiyori, Mao and
+Natori are selectable in Settings) into `~/.aura/models/live2d`. She
+blinks, breathes, plays idle motions, follows the cursor, moves her mouth
+with AURA's speech, and changes expression with AURA's state. The sample
+characters are under the Live2D Free Material License — fine for personal
+use, not for redistribution, which is why the installer doesn't include
+them. To use your own character, drop its `Name.model3.json` folder into
+`~/.aura/models/live2d/Name` and set `avatar_model` to `Name`; add an
+expression mapping for it in `aura/avatar/live2d_widget.py` if you want
+state-specific faces. `avatar_style: "orb"` brings the old orb back.
 
 ## Extend it
 

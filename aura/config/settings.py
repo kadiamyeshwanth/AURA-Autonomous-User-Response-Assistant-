@@ -23,6 +23,10 @@ _DEFAULTS: dict[str, Any] = {
     "avatar_x": None,
     "avatar_y": None,
     "avatar_size": 180,
+    "avatar_style": "live2d",    # "live2d" (anime character) or "orb"
+    "avatar_model": "Haru",      # a Live2D sample character: Haru, Hiyori, Mao, Natori
+    "avatar_zoom": 2.5,          # bust framing for the character
+    "avatar_offset_y": -1.5,
     "debug_mode": False,
     "theme": "dark",
     "startup_greeting": True,

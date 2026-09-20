@@ -5,6 +5,32 @@ is next. The full roadmap is at the bottom.
 
 ---
 
+## 2026-09-20 — Live2D character avatar and follow-up listening
+
+- `aura/avatar/live2d_widget.py`: `Live2DCharacter(QOpenGLWidget)` with the
+  same contract as the orb (`set_state`, `set_mouth_open`). Uses `live2d-py`
+  (Cubism native wrapper). Expressions per state are a per-model table;
+  Haru: F06 listening, F08 thinking, F01 idle/executing, F05 success, F04
+  error. Mouth from `ParamMouthOpenY`, auto blink/breath, random idle
+  motions every 8 s, `Drag` to follow the cursor. Bust framing via
+  `SetScale(2.5)` / `SetOffsetY(-1.5)` (settings `avatar_zoom`,
+  `avatar_offset_y`). Transparent background needs an alpha-capable
+  `QSurfaceFormat` set before `QApplication` (main.py). Only one GL widget
+  should exist at a time.
+- `aura/avatar/live2d_model.py`: downloads a sample character from the
+  CubismWebSamples repo by following `model3.json` file references
+  (~4 MB), into `~/.aura/models/live2d/<Name>`; never bundled (Live2D Free
+  Material License).
+- `DesktopWindow` picks the avatar from `avatar_style`; if the character
+  fails to initialise within 2 s of showing (no GL), it swaps to the orb.
+  Settings panel: style, character, zoom.
+- Follow-up window (earlier today): `VoiceListener.follow_up()` after each
+  spoken reply, `follow_up_seconds` setting.
+- `--selftest` reports the avatar; PyInstaller spec collects `live2d` and
+  `OpenGL`. 153 tests.
+
+---
+
 ## 2026-09-19 — Installer compiled
 
 Inno Setup 6.7.3 installed (winget, per-user). Rebuilt `dist/AURA` from the

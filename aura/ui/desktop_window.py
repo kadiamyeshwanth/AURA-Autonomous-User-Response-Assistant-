@@ -10,6 +10,8 @@ from PySide6.QtWidgets import (
 )
 
 from aura.avatar.character import AvatarCharacter
+from aura.avatar.live2d_model import model_json_path
+from aura.config.paths import aura_home
 from aura.config.paths import asset_path
 from aura.config.settings import get_settings
 from aura.core.assistant import Assistant
@@ -141,9 +143,10 @@ class DesktopWindow(QWidget):
 
         self.bubble.hide()  # Hidden until interaction starts
 
-        # 2. Avatar Character
+        # 2. Avatar: the Live2D character when available, else the procedural orb
         size = self.settings.get("avatar_size", 180)
-        self.avatar = AvatarCharacter(size=size, parent=self)
+        self.avatar = self._make_avatar(size)
+        self._avatar_layout = layout
 
         layout.addWidget(self.bubble, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addSpacing(10)
@@ -175,8 +178,43 @@ class DesktopWindow(QWidget):
         layout.addSpacing(10)
         layout.addWidget(self.btn_listen, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        self.resize(320, size + 200)
+        self.resize(max(320, self.avatar.width() + 40), self.avatar.height() + 200)
         self._place_bottom_right()
+        # Live2D needs a GL context, which only exists once shown; verify shortly after.
+        QTimer.singleShot(2000, self._verify_avatar)
+
+    def _make_avatar(self, size: int) -> QWidget:
+        style = str(self.settings.get("avatar_style", "live2d")).lower()
+        if style == "live2d":
+            model = model_json_path(aura_home() / "models", str(self.settings.get("avatar_model", "Haru")))
+            if model.exists():
+                try:
+                    from aura.avatar.live2d_widget import Live2DCharacter
+
+                    return Live2DCharacter(
+                        model, size=size,
+                        zoom=float(self.settings.get("avatar_zoom", 2.5)),
+                        offset_y=float(self.settings.get("avatar_offset_y", -1.5)),
+                        parent=self,
+                    )
+                except Exception as exc:
+                    logger.warning("Live2D avatar unavailable (%s); using the orb", exc)
+            else:
+                logger.info("Live2D model not downloaded yet; using the orb")
+        return AvatarCharacter(size=size, parent=self)
+
+    def _verify_avatar(self) -> None:
+        """Swap to the orb if the character failed to initialise (no GL, bad model)."""
+        if getattr(self.avatar, "ready", True):
+            return
+        logger.warning("Live2D character did not initialise; switching to the orb avatar")
+        old = self.avatar
+        self.avatar = AvatarCharacter(size=int(self.settings.get("avatar_size", 180)), parent=self)
+        self._avatar_layout.replaceWidget(old, self.avatar)
+        old.deleteLater()
+        self.mouth_level.disconnect()
+        self.mouth_level.connect(self.avatar.set_mouth_open)
+        self.avatar.set_state(self.assistant.state.current.value)
 
     def _place_bottom_right(self) -> None:
         screen = QApplication.primaryScreen().availableGeometry()

@@ -65,6 +65,12 @@ def selftest() -> int:
         import psutil  # noqa: F401
         return "pywin32, psutil"
 
+    def live2d_check():
+        import live2d.v3  # noqa: F401
+        from aura.avatar.live2d_model import model_json_path
+        model = model_json_path(aura_home() / "models", str(get_settings().get("avatar_model", "Haru")))
+        return f"{model.parent.name} installed" if model.exists() else "character not downloaded yet (first launch will fetch it)"
+
     def ollama():
         from aura.conversation.ollama import OllamaClient
         client = OllamaClient()
@@ -72,7 +78,8 @@ def selftest() -> int:
 
     for name, fn in (("UI", ui), ("Microphone", audio), ("Wake word (Vosk)", vosk_check),
                      ("Speech-to-text (Whisper)", whisper_check), ("Text-to-speech (SAPI)", sapi),
-                     ("Windows integration", win32), ("Local model (Ollama)", ollama)):
+                     ("Windows integration", win32), ("Avatar (Live2D)", live2d_check),
+                     ("Local model (Ollama)", ollama)):
         check(name, fn)
 
     width = max(len(name) for name, _ in checks)
@@ -138,8 +145,20 @@ def main() -> int:
     from aura.voice.text_to_speech import WindowsTextToSpeech
     from aura.voice.wake_word import WakeWordDetector, ensure_vosk_model
 
+    from PySide6.QtGui import QSurfaceFormat
+
+    surface = QSurfaceFormat()
+    surface.setAlphaBufferSize(8)  # transparent background for the Live2D character
+    QSurfaceFormat.setDefaultFormat(surface)
+
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)  # Keep running in tray when window is hidden
+
+    if str(settings.get("avatar_style", "live2d")).lower() == "live2d":
+        from aura.avatar.live2d_model import ensure_sample_model
+
+        ensure_sample_model(aura_home() / "models", str(settings.get("avatar_model", "Haru")),
+                            lambda message: logger.info(message))
 
     if not settings.get("first_run_done", False):
         from aura.ui.first_run import FirstRunDialog
