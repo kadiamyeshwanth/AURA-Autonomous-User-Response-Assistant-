@@ -42,6 +42,8 @@ class VoiceListener:
         wake: WakeWordDetector | None,
         on_listening: Callable[[], None],
         on_command: Callable[[Transcription], None],
+        on_thinking: Callable[[], None] | None = None,
+        on_speaking: Callable[[], None] | None = None,
         on_status: Callable[[str], None] | None = None,
         on_idle: Callable[[], None] | None = None,
         speak: Speak | None = None,
@@ -51,6 +53,8 @@ class VoiceListener:
         self.wake = wake
         self.on_listening = on_listening
         self.on_command = on_command
+        self.on_thinking = on_thinking or (lambda: None)
+        self.on_speaking = on_speaking or (lambda: None)
         self.on_status = on_status or (lambda _m: None)
         self.on_idle = on_idle or (lambda: None)
         self.speak = speak
@@ -202,16 +206,18 @@ class VoiceListener:
             self._capture_and_dispatch(acknowledge=True)
 
     def _acknowledge(self) -> None:
-        ack = str(self.settings.get("wake_ack", "Yes?") or "").strip()
+        ack = str(self.settings.get("wake_ack", "Sir?") or "").strip()
         if not ack or self.speak is None:
             return
         done = threading.Event()
         self.mute()
+        self.on_speaking()
         try:
             self.speak(ack, done.set)
             done.wait(timeout=4.0)
         finally:
             self.unmute()
+            self.on_listening()
 
     def _capture_and_dispatch(self, *, acknowledge: bool, follow_up: bool = False) -> None:
         self._capturing = True
@@ -220,7 +226,8 @@ class VoiceListener:
             if acknowledge:
                 self._acknowledge()
             self.audio.drain()
-            self.on_status("Still listening…" if follow_up else "Listening…")
+            if not follow_up:
+                self.on_status("Speak now, boss...")
 
             start_timeout = int(self._follow_up_seconds * 1000) if follow_up else 5_000
             endpointer = Endpointer(noise_floor=self._ambient, start_timeout_ms=start_timeout)
@@ -241,11 +248,12 @@ class VoiceListener:
             )
             if state != "done":
                 if not follow_up:  # after an answer, silence is the normal case
-                    self.on_status("I didn't hear a command.")
+                    self.on_status("I didn't catch that. Try again, sir.")
                 self.on_idle()
                 return
 
-            self.on_status("Recognising…")
+            self.on_thinking()
+            self.on_status("Processing your command...")
             result = self.transcriber.transcribe(endpointer.audio)
             if result.text:
                 logger.info("Heard (%s): %r", getattr(self.transcriber, "name", "?"), result.text)

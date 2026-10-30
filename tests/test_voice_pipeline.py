@@ -264,7 +264,7 @@ class ListenerTests(IsolatedAuraTestCase):
         self.assertEqual(kinds[0], "listening")
         self.assertEqual(got[-1][0], "command")
         self.assertEqual(got[-1][1].text, "open calculator")
-        self.assertEqual(spoken, ["Yes?"])  # the acknowledgement
+        self.assertEqual(spoken, ["Sir?"])  # the acknowledgement
         self.assertGreater(len(listener.transcriber.received[0]), 20 * FRAME_SAMPLES)
 
     def test_push_to_talk_skips_the_wake_word_and_the_ack(self):
@@ -287,7 +287,7 @@ class ListenerTests(IsolatedAuraTestCase):
         finally:
             listener.stop()
         self.assertEqual(got[-1][0], "idle")
-        self.assertIn(("status", "I didn't hear a command."), got)
+        self.assertIn(("status", "I didn't catch that. Try again, sir."), got)
 
     def test_follow_up_listens_without_wake_word_or_ack(self):
         spoken: list[str] = []
@@ -300,8 +300,7 @@ class ListenerTests(IsolatedAuraTestCase):
         finally:
             listener.stop()
         self.assertEqual(got[-1][0], "command")
-        self.assertIn(("status", "Still listening…"), got)
-        self.assertEqual(spoken, [])  # no "Yes?"
+        self.assertEqual(spoken, [])  # no "Sir?"
 
     def test_follow_up_silence_returns_to_idle_quietly(self):
         listener, events = self.make(quiet(80), wake=FakeWake(10_000))

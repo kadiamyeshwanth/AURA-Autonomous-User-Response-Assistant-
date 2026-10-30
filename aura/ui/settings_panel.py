@@ -20,8 +20,78 @@ class SettingsPanel(QWidget):
         self.listener = listener
 
         self.setWindowTitle("AURA Settings")
-        self.setMinimumWidth(420)
+        self.setMinimumWidth(440)
         self.setWindowFlags(Qt.WindowType.Window)
+        self.setStyleSheet("""
+            QWidget {
+                background-color: #0D1117;
+                color: #E2E8F0;
+                font-family: 'Segoe UI';
+                font-size: 9pt;
+            }
+            QGroupBox {
+                color: #00DCFF;
+                border: 1px solid rgba(0, 220, 255, 50);
+                border-radius: 8px;
+                margin-top: 10px;
+                padding-top: 10px;
+                font-weight: bold;
+                font-size: 9pt;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 4px;
+            }
+            QComboBox, QLineEdit, QSpinBox {
+                background-color: #1A2030;
+                color: #E2E8F0;
+                border: 1px solid rgba(0, 220, 255, 60);
+                border-radius: 6px;
+                padding: 4px 8px;
+                min-height: 22px;
+            }
+            QComboBox:focus, QLineEdit:focus, QSpinBox:focus {
+                border: 1px solid rgba(0, 220, 255, 180);
+            }
+            QComboBox::drop-down { border: none; }
+            QComboBox QAbstractItemView {
+                background-color: #1A2030;
+                color: #E2E8F0;
+                selection-background-color: rgba(0, 180, 220, 120);
+            }
+            QCheckBox { color: #CBD5E1; spacing: 8px; }
+            QCheckBox::indicator {
+                width: 15px; height: 15px;
+                border-radius: 4px;
+                border: 1px solid rgba(0, 220, 255, 100);
+                background: #1A2030;
+            }
+            QCheckBox::indicator:checked {
+                background: rgba(0, 200, 255, 180);
+            }
+            QPushButton {
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 rgba(0, 160, 200, 180), stop:1 rgba(0, 80, 140, 180));
+                color: white;
+                border: 1px solid rgba(0, 220, 255, 120);
+                border-radius: 8px;
+                padding: 5px 18px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 rgba(0, 200, 240, 210), stop:1 rgba(0, 110, 180, 210));
+            }
+            QPushButton:pressed { background: rgba(0, 60, 110, 200); }
+            QLabel { color: #94A3B8; background: transparent; }
+            QScrollBar:vertical {
+                background: #0D1117; width: 8px; border-radius: 4px;
+            }
+            QScrollBar::handle:vertical {
+                background: rgba(0, 220, 255, 80); border-radius: 4px;
+            }
+        """)
 
         self._init_ui()
 
@@ -88,6 +158,7 @@ class SettingsPanel(QWidget):
         self.cmb_avatar = QComboBox()
         self.cmb_avatar.addItem("Anime character (Live2D)", "live2d")
         self.cmb_avatar.addItem("Orb", "orb")
+        self.cmb_avatar.addItem("J.A.R.V.I.S HUD", "jarvis")
         self._select(self.cmb_avatar, str(self.settings.get("avatar_style", "live2d")))
         form.addRow("Style:", self.cmb_avatar)
         self.cmb_character = QComboBox()

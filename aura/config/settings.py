@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 _DEFAULTS: dict[str, Any] = {
     "wake_word_enabled": True,
     "wake_word": "aura",
-    "wake_ack": "Yes?",
+    "wake_ack": "Sir?",
     "follow_up_seconds": 5,      # after AURA answers, keep listening this long without the wake word (0 = off)
     "stt_engine": "auto",        # auto | whisper | vosk | google
     "whisper_model": "base.en",

@@ -44,15 +44,15 @@ class AnimationManager:
     The result is a fully computed ``AvatarFrame`` ready for the renderer.
     """
 
-    # State-specific color palettes  (body_rgb, glow_rgb)
+    # State-specific color palettes  (body_rgb, glow_rgb) — J.A.R.V.I.S cyan theme
     _COLORS = {
-        "idle":      ((109, 93, 251), (109, 93, 251)),
-        "listening": ((236, 72, 153), (236, 72, 153)),
-        "thinking":  ((245, 165, 36), (245, 165, 36)),
-        "executing": ((56, 189, 248),  (56, 189, 248)),
-        "speaking":  ((167, 139, 250), (167, 139, 250)),
-        "success":   ((74, 222, 128),  (74, 222, 128)),
-        "error":     ((248, 113, 113), (248, 113, 113)),
+        "idle":      ((0, 180, 220),  (0, 180, 220)),
+        "listening": ((0, 220, 255),  (0, 220, 255)),
+        "thinking":  ((0, 160, 220),  (0, 160, 220)),
+        "executing": ((0, 200, 240),  (0, 200, 240)),
+        "speaking":  ((80, 230, 255), (80, 230, 255)),
+        "success":   ((60, 220, 160), (60, 220, 160)),
+        "error":     ((220, 60, 60),  (220, 60, 60)),
     }
 
     def __init__(self) -> None:

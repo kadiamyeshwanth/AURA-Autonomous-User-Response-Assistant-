@@ -22,13 +22,34 @@ from aura.voice.speech_to_text import Transcription
 logger = logging.getLogger(__name__)
 
 _LABELS: dict[AssistantState, str] = {
-    AssistantState.IDLE:      "Ready",
-    AssistantState.LISTENING: "Listening...",
-    AssistantState.THINKING:  "Thinking...",
-    AssistantState.EXECUTING: "Working...",
-    AssistantState.SPEAKING:  "Speaking...",
-    AssistantState.SUCCESS:   "Done",
-    AssistantState.ERROR:     "Error",
+    AssistantState.IDLE:      "● Ready",
+    AssistantState.LISTENING: "◉ Listening...",
+    AssistantState.THINKING:  "◌ Thinking...",
+    AssistantState.EXECUTING: "◌ Working...",
+    AssistantState.SPEAKING:  "◉ Speaking...",
+    AssistantState.SUCCESS:   "✓ Done",
+    AssistantState.ERROR:     "✕ Error",
+}
+
+# Border color per state (RGBA string for stylesheet)
+_STATE_COLORS: dict[AssistantState, str] = {
+    AssistantState.IDLE:      "rgba(0, 220, 255, 60)",
+    AssistantState.LISTENING: "rgba(0, 220, 255, 220)",
+    AssistantState.THINKING:  "rgba(250, 200, 60, 200)",
+    AssistantState.EXECUTING: "rgba(250, 200, 60, 200)",
+    AssistantState.SPEAKING:  "rgba(0, 220, 255, 200)",
+    AssistantState.SUCCESS:   "rgba(60, 220, 100, 220)",
+    AssistantState.ERROR:     "rgba(255, 70, 70, 220)",
+}
+
+_STATUS_TEXT_COLORS: dict[AssistantState, str] = {
+    AssistantState.IDLE:      "#94A3B8",
+    AssistantState.LISTENING: "#00DCFF",
+    AssistantState.THINKING:  "#FAC83C",
+    AssistantState.EXECUTING: "#FAC83C",
+    AssistantState.SPEAKING:  "#00DCFF",
+    AssistantState.SUCCESS:   "#3CDC64",
+    AssistantState.ERROR:     "#FF4646",
 }
 
 
@@ -92,25 +113,20 @@ class DesktopWindow(QWidget):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setAlignment(Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
 
-        # 1. Chat Bubble (Glassmorphism)
+        # 1. Chat Bubble (Glassmorphism + state-reactive border)
         self.bubble = QWidget(self)
-        self.bubble.setFixedWidth(280)
+        self.bubble.setFixedWidth(290)
         self.bubble.setObjectName("chatBubble")
-        self.bubble.setStyleSheet("""
-            QWidget#chatBubble {
-                background-color: rgba(30, 32, 40, 220);
-                border-radius: 12px;
-                border: 1px solid rgba(255, 255, 255, 30);
-            }
-        """)
+        self._set_bubble_color(AssistantState.IDLE)
         bubble_layout = QVBoxLayout(self.bubble)
-        bubble_layout.setContentsMargins(10, 8, 10, 8)
+        bubble_layout.setContentsMargins(14, 10, 14, 10)
+        bubble_layout.setSpacing(4)
 
-        self.lbl_status = QLabel("Ready when you are", self.bubble)
-        self.lbl_status.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
-        self.lbl_status.setStyleSheet("color: #F8FAFC;")
+        self.lbl_status = QLabel("● Ready", self.bubble)
+        self.lbl_status.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+        self.lbl_status.setStyleSheet(f"color: {_STATUS_TEXT_COLORS[AssistantState.IDLE]};")
 
-        self.lbl_response = QLabel("Say 'AURA' to begin.", self.bubble)
+        self.lbl_response = QLabel("Say \"AURA\" or click Listen to speak.", self.bubble)
         self.lbl_response.setFont(QFont("Segoe UI", 9))
         self.lbl_response.setStyleSheet("color: #CBD5E1;")
         self.lbl_response.setWordWrap(True)
@@ -120,21 +136,25 @@ class DesktopWindow(QWidget):
 
         # Drop shadow
         shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(15)
-        shadow.setColor(QColor(0, 0, 0, 100))
-        shadow.setOffset(0, 4)
+        shadow.setBlurRadius(25)
+        shadow.setColor(QColor(0, 0, 0, 130))
+        shadow.setOffset(0, 5)
         self.bubble.setGraphicsEffect(shadow)
 
         # Text Input (right-click to reveal)
         self.input_field = QLineEdit(self.bubble)
-        self.input_field.setPlaceholderText("Type a command...")
+        self.input_field.setPlaceholderText("Type a command, boss...")
+        self.input_field.setFont(QFont("Segoe UI", 9))
         self.input_field.setStyleSheet("""
             QLineEdit {
-                background-color: rgba(0, 0, 0, 100);
-                color: white;
-                border: 1px solid rgba(255, 255, 255, 20);
+                background-color: rgba(0, 0, 0, 120);
+                color: #E2E8F0;
+                border: 1px solid rgba(0, 220, 255, 60);
                 border-radius: 6px;
-                padding: 4px;
+                padding: 5px 8px;
+            }
+            QLineEdit:focus {
+                border: 1px solid rgba(0, 220, 255, 180);
             }
         """)
         self.input_field.returnPressed.connect(self._on_text_entered)
@@ -149,42 +169,32 @@ class DesktopWindow(QWidget):
         self._avatar_layout = layout
 
         layout.addWidget(self.bubble, 0, Qt.AlignmentFlag.AlignHCenter)
-        layout.addSpacing(10)
+        layout.addSpacing(8)
         layout.addWidget(self.avatar, 0, Qt.AlignmentFlag.AlignHCenter)
-        
-        # 3. Listen Button (always visible)
-        self.btn_listen = QPushButton("🎤 Start")
+
+        # 3. Listen Button — premium glowing style
+        self.btn_listen = QPushButton("🎤  Listen")
         self.btn_listen.setToolTip("Speak one command without saying the wake word")
         self.btn_listen.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_listen.setStyleSheet("""
-            QPushButton {
-                background-color: rgba(30, 32, 40, 220);
-                color: white;
-                border: 1px solid rgba(255, 255, 255, 30);
-                border-radius: 12px;
-                padding: 6px 16px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: rgba(60, 64, 80, 220);
-            }
-            QPushButton:pressed {
-                background-color: rgba(100, 110, 130, 220);
-            }
-        """)
-        self.btn_listen.setFixedWidth(100)
+        self.btn_listen.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+        self._set_btn_idle()
+        self.btn_listen.setFixedWidth(120)
+        self.btn_listen.setFixedHeight(34)
         self.btn_listen.clicked.connect(self._on_listen_clicked)
-        
-        layout.addSpacing(10)
+
+        layout.addSpacing(8)
         layout.addWidget(self.btn_listen, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        self.resize(max(320, self.avatar.width() + 40), self.avatar.height() + 200)
+        self.resize(max(320, self.avatar.width() + 40), self.avatar.height() + 220)
         self._place_bottom_right()
         # Live2D needs a GL context, which only exists once shown; verify shortly after.
         QTimer.singleShot(2000, self._verify_avatar)
 
     def _make_avatar(self, size: int) -> QWidget:
         style = str(self.settings.get("avatar_style", "live2d")).lower()
+        if style == "jarvis":
+            from aura.avatar.jarvis_avatar import JarvisAvatar
+            return JarvisAvatar(size=size, parent=self)
         if style == "live2d":
             model = model_json_path(aura_home() / "models", str(self.settings.get("avatar_model", "Haru")))
             if model.exists():
@@ -229,6 +239,43 @@ class DesktopWindow(QWidget):
     # State Event Handlers                                                 #
     # ------------------------------------------------------------------ #
 
+    def _set_bubble_color(self, state: AssistantState) -> None:
+        """Update bubble border and glow to match the current state."""
+        border_color = _STATE_COLORS.get(state, "rgba(255, 255, 255, 30)")
+        self.bubble.setStyleSheet(f"""
+            QWidget#chatBubble {{
+                background-color: rgba(15, 18, 28, 230);
+                border-radius: 14px;
+                border: 1.5px solid {border_color};
+            }}
+        """)
+
+    def _set_btn_idle(self) -> None:
+        self.btn_listen.setStyleSheet("""
+            QPushButton {
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 rgba(0, 180, 220, 180), stop:1 rgba(0, 100, 160, 180));
+                color: white;
+                border: 1px solid rgba(0, 220, 255, 120);
+                border-radius: 12px;
+                padding: 4px 12px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 rgba(0, 210, 255, 210), stop:1 rgba(0, 130, 200, 210));
+                border: 1px solid rgba(0, 240, 255, 200);
+            }
+            QPushButton:pressed {
+                background: rgba(0, 80, 130, 200);
+            }
+            QPushButton:disabled {
+                background: rgba(30, 50, 70, 150);
+                color: rgba(0, 200, 255, 120);
+                border: 1px solid rgba(0, 200, 255, 60);
+            }
+        """)
+
     def _on_state_changed(self, state: object) -> None:
         """Handle state change from core.  *state* may be AssistantState or str."""
         # Normalise to AssistantState enum
@@ -241,21 +288,33 @@ class DesktopWindow(QWidget):
         # Update avatar — pass the plain string value expected by AnimationManager
         self.avatar.set_state(state.value)
 
-        # Update status label
+        # Update bubble border color and status label color
+        self._set_bubble_color(state)
         label = _LABELS.get(state, state.value.title())
         self.lbl_status.setText(label)
+        text_color = _STATUS_TEXT_COLORS.get(state, "#94A3B8")
+        self.lbl_status.setStyleSheet(f"color: {text_color};")
 
         # The Start button is the push-to-talk trigger; one capture at a time.
         listening = state == AssistantState.LISTENING
         self.btn_listen.setEnabled(not listening)
-        self.btn_listen.setText("Listening..." if listening else "🎤 Start")
+        if listening:
+            self.btn_listen.setText("◉  Listening...")
+        else:
+            self.btn_listen.setText("🎤  Listen")
+
+        # Return-to-idle: show a polite standby message only if previous text was a temporary prompt
+        if state == AssistantState.IDLE:
+            current = self.lbl_response.text()
+            if current in ("", "Speak now, boss...", "Processing your command...", "Processing..."):
+                self.lbl_response.setText("Awaiting your command, boss.")
 
         # Show / hide bubble
         if state != AssistantState.IDLE:
             self.bubble.show()
             self._bubble_timer.stop()
         else:
-            self._bubble_timer.start(5000)
+            self._bubble_timer.start(6000)
 
     def _auto_show(self, state: object) -> None:
         """Bring avatar back if it was hidden and AURA becomes active."""
@@ -284,16 +343,18 @@ class DesktopWindow(QWidget):
         self.voice_command_ready.emit(transcription)
 
     def _on_voice_command(self, transcription: Transcription) -> None:
-        if transcription.error:
-            self.show_response(transcription.error)
-            self.assistant.state.set(AssistantState.ERROR)
-            return
         text = (transcription.text or "").strip()
-        if not text:
-            self.show_response("I didn't hear a command. Click Start and try again.")
-            self.assistant.state.set(AssistantState.IDLE)
+        if transcription.error or not text:
+            msg = transcription.error or "I didn't quite catch that, sir. Please try again."
+            self.show_response(msg)
+            if self._speaker:
+                self.assistant.state.set(AssistantState.SPEAKING)
+                self._speaker.speak_async(msg, lambda: self.assistant.state.set(AssistantState.IDLE))
+            else:
+                self.assistant.state.set(AssistantState.ERROR if transcription.error else AssistantState.IDLE)
             return
-        self.show_response(f"Heard: {text}")
+        # Show a subtle processing indicator — not the raw transcription
+        self.show_response("Processing your command...")
         threading.Thread(target=self._run_typed_command, args=(text, True), daemon=True).start()
 
     # ------------------------------------------------------------------ #
@@ -306,7 +367,7 @@ class DesktopWindow(QWidget):
             return
         if self.listener.capture_once():
             self.bubble.show()
-            self.lbl_response.setText("Speak now.")
+            self.lbl_response.setText("Speak now, boss...")
 
     def _on_text_entered(self) -> None:
         text = self.input_field.text().strip()
@@ -328,11 +389,12 @@ class DesktopWindow(QWidget):
             seconds = max(seconds, 8.0)  # a yes/no deserves a moment's thought
 
         def after_reply() -> None:
-            self.assistant.state.set(AssistantState.IDLE)
             # Spoken command → keep listening briefly so the next question
             # (or "yes") doesn't need the wake word again.
             if voice and seconds > 0:
                 self.listener.follow_up(seconds)
+            else:
+                self.assistant.state.set(AssistantState.IDLE)
 
         self._speaker.speak_async(result.response, after_reply)
 

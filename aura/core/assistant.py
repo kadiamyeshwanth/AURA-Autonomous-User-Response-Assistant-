@@ -739,8 +739,9 @@ class Assistant:
         if n == "CLEAR_TASKS":
             return self._productivity.clear_tasks()
 
-        # Fallback
-        return ExecutionResult(False, f"I don't know how to handle '{n}' yet.")
+        # Fallback — should not happen in normal use
+        logger.warning("Unhandled intent: %s", n)
+        return ExecutionResult(False, f"I'm afraid that capability isn't available yet, sir. Try rephrasing your request.")
 
     def _notes_roots(self) -> list[str]:
         roots = [str(r) for r in (self._settings.get("notes_roots") or [])]

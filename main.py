@@ -20,7 +20,8 @@ logger = logging.getLogger(__name__)
 def greeting() -> str:
     hour = datetime.now().hour
     part = "morning" if hour < 12 else ("afternoon" if hour < 17 else "evening")
-    return f"Good {part}. I'm AURA. Ready when you are."
+    return f"Good {part}, boss. I am online and all systems are operational. How may I assist you?"
+
 
 
 def selftest() -> int:
@@ -200,6 +201,12 @@ def main() -> int:
     def on_listening() -> None:
         assistant.state.set(AssistantState.LISTENING)
 
+    def on_thinking() -> None:
+        assistant.state.set(AssistantState.THINKING)
+
+    def on_speaking() -> None:
+        assistant.state.set(AssistantState.SPEAKING)
+
     def on_command(transcription: Transcription) -> None:
         if window is not None:
             window.submit_voice_command(transcription)
@@ -213,6 +220,8 @@ def main() -> int:
         wake=None,  # attached once the model is ready (see below)
         on_listening=on_listening,
         on_command=on_command,
+        on_thinking=on_thinking,
+        on_speaking=on_speaking,
         on_status=on_voice_status,
         on_idle=on_idle,
         speak=speaker.speak_async,
