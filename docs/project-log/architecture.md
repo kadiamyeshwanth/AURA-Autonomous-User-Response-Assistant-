@@ -21,7 +21,7 @@ text or voice
               → SecurityPolicy.evaluate safe / confirm / high-risk
               → _run_action             dispatch to an action module
   → ActionResult (response text, final state, optional confirmation)
-  → UI shows it, TTS speaks it, StateManager drives the avatar
+  → UI shows it, TTS speaks it, StateManager drives TARS's animation
 ```
 
 `AssistantState` moves IDLE → THINKING → EXECUTING → SUCCESS/ERROR → SPEAKING → IDLE.
@@ -176,24 +176,65 @@ AudioManager (one sounddevice stream, 30 ms frames @ 16 kHz)
   `stop()` interrupts; before/after hooks mute the listener. PowerShell
   SAPI is the fallback.
 
-## UI and avatar
+## TARS stage (`aura/tars/`)
 
-- `ui/desktop_window.py` — frameless PySide6 window: avatar, glass bubble,
-  Start button, right-click text entry; Qt signals bridge worker threads,
-  including `mouth_level` from the speaker to the avatar.
-- `ui/system_tray.py`, `ui/settings_panel.py`.
-- `avatar/character.py` + `animation_manager.py` — procedural orb with
-  idle/listening/thinking/executing/speaking/success/error looks.
+- `rig.py` — dimensions (height 1.0; four 0.094-wide, 0.235-deep slabs; hip
+  axle at 0.78), the `Pose` (per-slab hip swing, slide, lower-section
+  telescope; root position/yaw; screen drive) and `build_parts(pose)` →
+  box/cylinder parts with world matrices and materials. `lowest_point()`
+  keeps TARS on the floor. Pure numpy; shared by both renderers and tests.
+- `animator.py` — `TarsAnimator.tick(dt) -> Pose`. Two layers: kinematic
+  locomotion moves from a queue (`Walk` compass gait with alternating
+  inner/outer stance pairs and retracting swing legs, `Turn`, `Wheel`
+  transform: slide to centre the axle then fan to 0/90/45/135°, `Roll`,
+  `Wait`) and per-state gestures driven through under-damped springs
+  (servo overshoot). Leans pivot about the feet; the lowest corner is
+  planted every frame. Turns to face the camera azimuth when idle.
+- `gl_view.py` — `TarsView(QOpenGLWidget)`, GL 3.3 core via PyOpenGL:
+  shadow map → background → mirrored robot (planar reflection) → blended
+  floor → robot. Orbit camera; emits `failed` if GL can't initialise.
+- `shaders.py` — GGX lighting, analytic studio environment (softboxes),
+  rounded-box normals for bevels, procedural brush grain/grooves/bolts/
+  vents/grime, PCF shadows, ACES tone map.
+- `screens.py` — `ScreenPainter`: the four slab displays drawn with
+  QPainter into a 480×192 atlas per state (telemetry, mic meter, scan,
+  waveform + reply ticker).
+- `fallback_view.py` — same rig/animator projected with numpy and filled
+  with QPainter; used automatically when OpenGL fails.
+
+## Personality (`aura/personality/`)
+
+`PersonalityProfile` (humor, sarcasm, honesty, professionalism 0–100;
+`response_length`) from settings → `system_prompt()` for Ollama/OpenAI and
+`wants_joke()/wants_sarcasm()` for the offline `ConversationResponder`.
+`handle_setting_command(text)` applies "set humor to 60 percent", nudges
+("turn sarcasm down"), queries and length changes; `Assistant.handle`
+checks it first.
+
+## UI (`aura/ui/`)
+
+- `main_window.py` — `MainWindow`: the stage fills the window; overlays are
+  the top bar (state, CPU/MEM/PWR/time, toggles), `Transcript`, the
+  `ControlDrawer` (live personality, voice and stage controls) and the
+  command bar (`VoiceMeter`, text input, TALK). Qt signals bridge worker
+  threads (`response_ready`, `mouth_level`, `mic_level`, `notified`).
+  Commands run one at a time on a worker thread. Stage phrases ("come
+  here", "wheel mode") are handled locally. Esc / clicking TARS interrupts
+  speech. Closing hides to the tray.
+- `widgets.py`, `style.py` (one palette + stylesheet for every window, dark
+  title bar), `settings_panel.py`, `first_run.py`, `system_tray.py`.
 
 ## Configuration and data
 
 `aura/config/paths.py::aura_home()` → `~/.aura` or `$AURA_HOME`.
 `aura/config/settings.py` — JSON settings with defaults; `reset_settings()`
-for tests. Keys in use: `wake_word_enabled`, `microphone_index`,
-`avatar_visible`, `avatar_x/y`, `avatar_size`, `debug_mode`,
-`startup_greeting`, `confirm_dangerous_actions`, `ollama_model`,
-`openai_model`, `llm_intent_enabled`, `wake_word`, `wake_ack`, `stt_engine`,
-`whisper_model`, `tts_voice`, `tts_rate`. (`theme` exists but is not read yet.)
+for tests. Every key in `_DEFAULTS` is read somewhere; unknown keys in an
+old config.json (e.g. the removed `avatar_*` ones) are ignored on load.
+Personality: `humor`, `sarcasm`, `honesty`, `professionalism`,
+`response_length`. Voice: `tts_voice`, `tts_rate`, `voice_pitch`,
+`voice_character`. Window/stage: `window_visible`, `window_geometry`,
+`conversation_panel`, `stage_auto_orbit`, `stage_reflections`,
+`stage_floor_grid`, `stage_renderer`.
 
 ## Tests (`tests/`)
 

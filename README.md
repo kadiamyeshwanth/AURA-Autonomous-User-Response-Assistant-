@@ -1,6 +1,6 @@
 # AURA
 
-**AURA (Autonomous User Response Assistant)** is a Windows desktop companion that listens for a wake word, understands natural-language requests, performs guarded desktop actions, speaks its response, and presents an animated avatar.
+**AURA (Autonomous User Response Assistant)** is a Windows desktop assistant built around a real-time 3D robot inspired by TARS from *Interstellar*: four articulated brushed-aluminium slabs that listen, think, gesture while they speak, walk, and fold into a wheel. It listens for a wake word, understands natural-language requests, performs guarded desktop actions, and answers in a deep, calm, slightly mechanical voice with adjustable humor, sarcasm, honesty, and professionalism.
 
 > **Status: beta 1.0.0b1.** AURA is a Windows-focused personal assistant. Review the safety notes before enabling automation, plugins, or network access.
 
@@ -17,16 +17,50 @@ Microphone or typed text
   → optional local Ollama intent and plan fallback
   → permission policy and confirmation
   → Windows action module
-  → response, speech, audit log, and avatar state
+  → response, speech, audit log, and TARS's animation state
 ~~~
 
 Supported commands work without a cloud AI service. A locally running Ollama model improves paraphrase handling, multi-step planning, screen questions, note Q&A, and conversation. An OpenAI conversation fallback is optional and used only when configured.
+
+## TARS
+
+The robot is the interface. It is drawn live with OpenGL 3.3 (brushed-metal shading, studio reflections, shadows, a reflective deck) and animated by a mechanical rig: four slabs on one hip axle, each able to swing, slide along its length, and telescope.
+
+| AURA is… | TARS does |
+| --- | --- |
+| Idle | Small servo adjustments, an occasional fidget, and it turns to face you when you orbit the camera. Screens show status, time, and the personality dials. |
+| Listening | Straightens and leans in; the screens become a live microphone meter. |
+| Thinking | A stepped, ticking ripple across the slabs; screens scan. |
+| Executing | The inner slabs clunk back and forth; progress bars. |
+| Speaking | The slabs gesture with the loudness of the voice; a waveform and the reply scroll across the four screens. |
+| Done / fault | A quick fan-out flourish / a jolt and a red readout. |
+| Notification | Snaps to attention and flashes its screens. |
+
+Say "come here", "step back", "turn around", or "wheel mode" (or use the Controls panel) to make it walk with a compass gait or transform into the eight-spoke wheel and roll. Drag to orbit, scroll to zoom, double-click to reset the camera. Click TARS (or press <kbd>Ctrl</kbd>+<kbd>Space</kbd>) to talk; <kbd>Esc</kbd> interrupts it.
+
+Machines without OpenGL 3.3 get the same robot and animation from a software renderer automatically (or set <code>stage_renderer</code> to <code>software</code>).
+
+### Personality
+
+| Dial | Default | Effect |
+| --- | --- | --- |
+| Humor | 75% | How often a reply carries a dry joke. |
+| Sarcasm | 40% | Understated, never cruel. |
+| Honesty | 90% | How blunt answers are. It never permits invented facts. |
+| Professionalism | 60% | Reins in the jokes and sarcasm. |
+| Responses | brief | brief, balanced, or detailed. |
+
+Change them on the Controls panel or by voice: "set humor to 60 percent", "turn your sarcasm down", "what's your honesty setting?", "be more detailed". The same profile drives the local-model system prompt and the offline replies.
+
+### Voice
+
+AURA speaks through Windows SAPI. By default it picks the deepest installed desktop voice and lowers the pitch; an original processing chain then adds a boxy, metallic body and an even level. No recording of the film's voice is used. Pitch, pace, and how mechanical it sounds are live sliders.
 
 ## Implemented capabilities
 
 | Area | Available now |
 | --- | --- |
-| Voice and interface | Vosk wake word, Whisper/Vosk/Google speech-to-text options, Windows SAPI speech, follow-up listening, tray app, first-run setup, and Live2D or orb avatar. |
+| Voice and interface | Vosk wake word, Whisper/Vosk/Google speech-to-text options, Windows SAPI speech with TARS-style processing, interruption, follow-up listening, tray app, first-run setup, and the 3D TARS stage. |
 | Desktop automation | Launch known apps, discover Start Menu apps safely, open folders/sites/searches/YouTube, manage windows, control media, and inspect battery, storage, time, clipboard, network, IP, and processes. |
 | Files and productivity | Create, find, open, rename, move, and recycle-bin-delete files; timers, reminders, focus sessions, tasks, daily briefings, memory, and conversational context. |
 | Development | Find/open projects, terminal access, Git status, and validated branch, checkout, commit, push, and pull actions. |
@@ -53,7 +87,7 @@ Supported commands work without a cloud AI service. A locally running Ollama mod
 
 For local AI-assisted features, install [Ollama](https://ollama.com/) and run a model such as <code>gemma3</code>.
 
-The first graphical run can download the Vosk wake-word model, a Whisper model, and the selected Live2D sample avatar. An internet connection is required for those initial downloads.
+The first graphical run downloads the Vosk wake-word model and a Whisper model; an internet connection is required for those. The 3D robot needs no downloads.
 
 ## Quick start
 
@@ -108,6 +142,8 @@ Open my BTP project
 What is this error?
 Search my notes for retry logic
 Enter safe mode
+Set humor to 60 percent
+Wheel mode
 ~~~
 
 Potentially disruptive actions—including deletes, moves, shutdown, Git writes, and unknown app launches—are confirmed according to the active policy.
@@ -123,13 +159,13 @@ AURA stores runtime state in <code>%USERPROFILE%\.aura</code> by default. Set <c
 ├── tasks.json              task-list data
 ├── skills\                 user YAML workflows
 ├── plugins\                user Python plugins
-├── models\                 downloaded speech and Live2D resources
+├── models\                 downloaded speech models
 └── logs\
     ├── aura.log
     └── commands.jsonl      masked audit trail
 ~~~
 
-The Settings panel controls voice, wake word, avatar, safety prompts, local-model options, screen awareness, briefing, API, weather, calendar, and project roots.
+The Controls drawer in the main window holds personality, voice character, and stage options. Tray → Settings controls microphone, wake word, base voice, safety prompts, local-model options, screen awareness, briefing, API, weather, calendar, and project roots.
 
 ## Extend AURA
 
@@ -166,7 +202,7 @@ Tests create an isolated <code>AURA_HOME</code> and stub model backends, avoidin
 python -m unittest discover -s tests -v
 ~~~
 
-The suite covers orchestration, parsing, context, security, workflows, plugins, voice, TTS, conversation, calendar, GitHub, notes, API, Live2D, screen handling, projects, Git, safe mode, and planning. CI runs the same command on Windows; see [.github/workflows/ci.yml](.github/workflows/ci.yml).
+The suite covers orchestration, parsing, context, security, workflows, plugins, voice, TTS, conversation, personality, the TARS rig and animator, voice processing, calendar, GitHub, notes, API, screen handling, projects, Git, safe mode, and planning. CI runs the same command on Windows; see [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
 ## Packaging
 
@@ -185,10 +221,11 @@ main.py                 entry point and command-line interface
 aura\actions\           Windows, browser, file, productivity, and service actions
 aura\core\              assistant orchestration, planning, context, audit, state
 aura\nlp\               rule parser and local-model fallbacks
-aura\voice\             audio, wake word, endpointing, STT, TTS
-aura\ui\                desktop window, settings, tray, onboarding
-aura\avatar\            Live2D and orb animation
-aura\conversation\      Ollama, optional OpenAI, and fallback conversation
+aura\voice\             audio, wake word, endpointing, STT, TTS, voice processing
+aura\tars\              3D TARS: rig, animator, shaders, OpenGL stage, software fallback, screens
+aura\ui\                main window and HUD, settings, tray, onboarding, shared style
+aura\personality\       humor/sarcasm/honesty/professionalism dials and the system prompt
+aura\conversation\      Ollama, optional OpenAI, and offline TARS-voice replies
 aura\knowledge\         local note indexing and retrieval
 aura\security\          risk classification and policy
 aura\skills\            workflow registry
@@ -201,4 +238,4 @@ For an implementation-level guide, read [docs/project-log/architecture.md](docs/
 
 ## License
 
-No license file is currently included. Do not assume rights to redistribute, modify, or use this project beyond the author's permission. Downloaded Live2D samples have their own Live2D Free Material License.
+No license file is currently included. Do not assume rights to redistribute, modify, or use this project beyond the author's permission.

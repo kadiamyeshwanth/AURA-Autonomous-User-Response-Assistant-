@@ -37,7 +37,7 @@ conversation lose their model.
 ## Run
 
 ```powershell
-python main.py                              # avatar + tray + wake-word listener
+python main.py                              # TARS window + tray + wake-word listener
 python main.py --dry-run                    # plans everything, executes nothing
 python main.py --text "open calculator"     # one command, no UI, exit code 0/1
 python main.py --startup                    # add AURA to HKCU\...\Run

@@ -1,7 +1,6 @@
 """LLM intent fallback and the shared conversation history, with a fake Ollama."""
 import json
 import unittest
-from unittest.mock import patch
 
 from aura.conversation.local_responder import LocalAIConversation
 from aura.conversation.ollama import OllamaClient

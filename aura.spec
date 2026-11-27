@@ -8,7 +8,7 @@ hiddenimports = ["win32gui", "win32con", "win32clipboard", "comtypes.client", "p
                  "icalendar", "dateutil.rrule", "dateutil.tz", "PIL.ImageGrab"]
 
 # Offline speech: Vosk ships its DLLs and faster-whisper its VAD assets as package data.
-for package in ("vosk", "faster_whisper", "ctranslate2", "tokenizers", "huggingface_hub", "live2d", "OpenGL"):
+for package in ("vosk", "faster_whisper", "ctranslate2", "tokenizers", "huggingface_hub", "OpenGL"):
     d, b, h = collect_all(package)
     datas += d
     binaries += b

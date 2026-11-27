@@ -30,6 +30,7 @@ class VoiceListener:
       on_command(Transcription)  text (or a readable error) for the assistant
       on_status(str)             progress / problems to show the user
       on_idle()                  capture ended with nothing to act on
+      on_level(float)            microphone loudness 0..1 during a capture
     ``speak(text, on_done)`` is used for the "Yes?" acknowledgement; the wake
     detector is muted while AURA talks so it never hears itself.
     """
@@ -47,6 +48,7 @@ class VoiceListener:
         on_status: Callable[[str], None] | None = None,
         on_idle: Callable[[], None] | None = None,
         speak: Speak | None = None,
+        on_level: Callable[[float], None] | None = None,
     ) -> None:
         self.audio = audio
         self.transcriber = transcriber
@@ -58,6 +60,7 @@ class VoiceListener:
         self.on_status = on_status or (lambda _m: None)
         self.on_idle = on_idle or (lambda: None)
         self.speak = speak
+        self.on_level = on_level or (lambda _level: None)  # 0..1 mic loudness while capturing (UI meter)
         self.settings = get_settings()
 
         self._running = False
@@ -206,7 +209,7 @@ class VoiceListener:
             self._capture_and_dispatch(acknowledge=True)
 
     def _acknowledge(self) -> None:
-        ack = str(self.settings.get("wake_ack", "Sir?") or "").strip()
+        ack = str(self.settings.get("wake_ack", "Yes?") or "").strip()
         if not ack or self.speak is None:
             return
         done = threading.Event()
@@ -227,7 +230,7 @@ class VoiceListener:
                 self._acknowledge()
             self.audio.drain()
             if not follow_up:
-                self.on_status("Speak now, boss...")
+                self.on_status("Listening...")
 
             start_timeout = int(self._follow_up_seconds * 1000) if follow_up else 5_000
             endpointer = Endpointer(noise_floor=self._ambient, start_timeout_ms=start_timeout)
@@ -240,6 +243,7 @@ class VoiceListener:
                         state = "timeout"
                     continue
                 state = endpointer.process(frame)
+                self.on_level(min(1.0, rms(frame) / 3000.0))
 
             logger.info(
                 "Capture %s: %.1f s of speech, peak %.0f, threshold %.0f (floor %.0f)",
@@ -248,7 +252,7 @@ class VoiceListener:
             )
             if state != "done":
                 if not follow_up:  # after an answer, silence is the normal case
-                    self.on_status("I didn't catch that. Try again, sir.")
+                    self.on_status("I didn't catch that. Try again.")
                 self.on_idle()
                 return
 
@@ -259,6 +263,7 @@ class VoiceListener:
                 logger.info("Heard (%s): %r", getattr(self.transcriber, "name", "?"), result.text)
             self.on_command(result)
         finally:
+            self.on_level(0.0)
             self._capturing = False
             if self.wake:
                 self.wake.reset()

@@ -116,7 +116,11 @@ class GitHubTests(IsolatedAuraTestCase):
                              "I would open its issues for kishan/aura on GitHub.")
 
     def test_without_a_remote_it_explains(self):
-        result = Assistant(dry_run=True).handle("open this repo on github")
+        assistant = Assistant(dry_run=True)
+        # No project open; the working directory is not a repository either (the
+        # test checkout itself has a GitHub origin, so pin that down explicitly).
+        with patch.object(type(assistant), "_repository", return_value=None):
+            result = assistant.handle("open this repo on github")
         self.assertFalse(result.success)
         self.assertIn("GitHub remote", result.response)
 

@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 def greeting() -> str:
     hour = datetime.now().hour
     part = "morning" if hour < 12 else ("afternoon" if hour < 17 else "evening")
-    return f"Good {part}, boss. I am online and all systems are operational. How may I assist you?"
+    return f"Good {part}. AURA online. All systems nominal."
 
 
 
@@ -66,11 +66,22 @@ def selftest() -> int:
         import psutil  # noqa: F401
         return "pywin32, psutil"
 
-    def live2d_check():
-        import live2d.v3  # noqa: F401
-        from aura.avatar.live2d_model import model_json_path
-        model = model_json_path(aura_home() / "models", str(get_settings().get("avatar_model", "Haru")))
-        return f"{model.parent.name} installed" if model.exists() else "character not downloaded yet (first launch will fetch it)"
+    def stage_check():
+        import OpenGL.GL  # noqa: F401
+        from PySide6.QtGui import QGuiApplication, QOffscreenSurface, QOpenGLContext
+
+        from aura.tars.gl_view import surface_format
+
+        _app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
+        context = QOpenGLContext()
+        context.setFormat(surface_format())
+        if not context.create():
+            return "no OpenGL 3.3 context; TARS will use the software renderer"
+        surface = QOffscreenSurface()
+        surface.setFormat(context.format())
+        surface.create()
+        version = context.format().version()
+        return f"OpenGL {version[0]}.{version[1]} core (3D TARS)"
 
     def ollama():
         from aura.conversation.ollama import OllamaClient
@@ -79,7 +90,7 @@ def selftest() -> int:
 
     for name, fn in (("UI", ui), ("Microphone", audio), ("Wake word (Vosk)", vosk_check),
                      ("Speech-to-text (Whisper)", whisper_check), ("Text-to-speech (SAPI)", sapi),
-                     ("Windows integration", win32), ("Avatar (Live2D)", live2d_check),
+                     ("Windows integration", win32), ("3D stage", stage_check),
                      ("Local model (Ollama)", ollama)):
         check(name, fn)
 
@@ -137,7 +148,7 @@ def main() -> int:
     # Heavy imports only for the desktop app, so --text stays fast.
     from PySide6.QtWidgets import QApplication
 
-    from aura.ui.desktop_window import DesktopWindow
+    from aura.ui.main_window import MainWindow
     from aura.ui.settings_panel import SettingsPanel
     from aura.ui.system_tray import SystemTray
     from aura.voice.audio import AudioManager
@@ -146,27 +157,19 @@ def main() -> int:
     from aura.voice.text_to_speech import WindowsTextToSpeech
     from aura.voice.wake_word import WakeWordDetector, ensure_vosk_model
 
-    from PySide6.QtGui import QSurfaceFormat
+    from PySide6.QtCore import Qt
 
-    surface = QSurfaceFormat()
-    surface.setAlphaBufferSize(8)  # transparent background for the Live2D character
-    QSurfaceFormat.setDefaultFormat(surface)
-
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
-    app.setQuitOnLastWindowClosed(False)  # Keep running in tray when window is hidden
-
-    if str(settings.get("avatar_style", "live2d")).lower() == "live2d":
-        from aura.avatar.live2d_model import ensure_sample_model
-
-        ensure_sample_model(aura_home() / "models", str(settings.get("avatar_model", "Haru")),
-                            lambda message: logger.info(message))
+    app.setApplicationName("AURA")
+    app.setQuitOnLastWindowClosed(False)  # closing the window hides it to the tray
 
     if not settings.get("first_run_done", False):
         from aura.ui.first_run import FirstRunDialog
 
         FirstRunDialog().exec()  # microphone, wake word, startup; sets first_run_done
 
-    window: DesktopWindow | None = None
+    window: MainWindow | None = None
     listener: VoiceListener | None = None
 
     def on_voice_status(message: str) -> None:
@@ -184,19 +187,21 @@ def main() -> int:
     )
 
     # The listener is muted while AURA speaks so it never hears itself, and
-    # the speaker's loudness drives the avatar's mouth.
+    # the speaker's loudness drives TARS's screens and speech gestures.
     speaker = WindowsTextToSpeech(
         before=lambda: listener.mute() if listener else None,
         after=lambda: listener.unmute() if listener else None,
         on_level=lambda level: window.report_mouth_level(level) if window else None,
         voice=settings.get("tts_voice", "default"),
-        rate=int(settings.get("tts_rate", 0) or 0),
+        rate=int(settings.get("tts_rate", -1) or 0),
+        pitch=int(settings.get("voice_pitch", -4) or 0),
+        character=float(settings.get("voice_character", 45) or 0),
     )
 
     def say(text: str) -> None:
-        """Speak from a background event (timer, reminder) with the right avatar state."""
-        assistant.state.set(AssistantState.SPEAKING)
-        speaker.speak_async(text, lambda: assistant.state.set(AssistantState.IDLE))
+        """Speak from a background event (timer, reminder, API): TARS snaps to attention."""
+        if window is not None:
+            window.notify(text)
 
     def on_listening() -> None:
         assistant.state.set(AssistantState.LISTENING)
@@ -225,6 +230,7 @@ def main() -> int:
         on_status=on_voice_status,
         on_idle=on_idle,
         speak=speaker.speak_async,
+        on_level=lambda level: window.report_mic_level(level) if window else None,
     )
 
     def attach_wake_word() -> None:
@@ -241,11 +247,13 @@ def main() -> int:
     threading.Thread(target=attach_wake_word, name="wake-word-setup", daemon=True).start()
 
     # ---- UI ----
-    window = DesktopWindow(assistant=assistant, listener=listener)
+    window = MainWindow(assistant=assistant, listener=listener)
     settings_panel = SettingsPanel(listener=listener)
     tray = SystemTray(main_window=window, settings_panel=settings_panel)
+    window.open_settings.connect(tray.show_settings)
+    settings_panel.saved.connect(window.apply_voice_settings)
 
-    if settings.get("avatar_visible", True):
+    if settings.get("window_visible", True):
         window.show()
     tray.show()
 
@@ -255,8 +263,7 @@ def main() -> int:
     listener.start()
 
     if settings.get("startup_greeting", True):
-        assistant.state.set(AssistantState.SPEAKING)
-        speaker.speak_async(greeting(), lambda: assistant.state.set(AssistantState.IDLE))
+        window.speak(greeting())
     else:
         assistant.state.set(AssistantState.IDLE)
 

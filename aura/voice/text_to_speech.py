@@ -34,10 +34,14 @@ class SapiSynthesizer:
     """
 
     _SAFT_22K_16BIT_MONO = 22
+    _SVSF_IS_XML = 8
+    # With no explicit choice, prefer a deeper male desktop voice: closer to the TARS register.
+    _PREFERRED = ("david", "mark", "george", "james", "guy")
 
-    def __init__(self, voice_hint: str | None = None, rate: int = 0) -> None:
+    def __init__(self, voice_hint: str | None = None, rate: int = 0, pitch: int = 0) -> None:
         self._voice_hint = (voice_hint or "").strip().lower()
         self._rate = max(-10, min(10, int(rate)))
+        self._pitch = max(-10, min(10, int(pitch)))
         self._voice = None
         self._thread_id: int | None = None
 
@@ -49,11 +53,11 @@ class SapiSynthesizer:
 
         comtypes.CoInitialize()
         voice = comtypes.client.CreateObject("SAPI.SpVoice", dynamic=True)  # no generated wrappers: works when frozen
-        if self._voice_hint and self._voice_hint != "default":
-            for token in voice.GetVoices():
-                if self._voice_hint in token.GetDescription().lower():
-                    voice.Voice = token
-                    break
+        tokens = list(voice.GetVoices())
+        hints = (self._voice_hint,) if self._voice_hint and self._voice_hint != "default" else self._PREFERRED
+        chosen = next((t for hint in hints for t in tokens if hint in t.GetDescription().lower()), None)
+        if chosen is not None:
+            voice.Voice = chosen
         voice.Rate = self._rate
         self._voice = voice
         self._thread_id = threading.get_ident()
@@ -66,6 +70,13 @@ class SapiSynthesizer:
         except Exception:
             return []
 
+    @staticmethod
+    def markup(text: str, pitch: int) -> str:
+        """SAPI XML: the text, escaped, at the configured pitch."""
+        from xml.sax.saxutils import escape
+
+        return f'<pitch absmiddle="{int(pitch)}">{escape(text)}</pitch>'
+
     def render(self, text: str) -> tuple[np.ndarray, int]:
         import comtypes.client
 
@@ -77,7 +88,7 @@ class SapiSynthesizer:
         try:
             stream.Open(path, 3, False)  # SSFMCreateForWrite
             voice.AudioOutputStream = stream
-            voice.Speak(text)
+            voice.Speak(self.markup(text, self._pitch), self._SVSF_IS_XML)
             stream.Close()
             with wave.open(path) as handle:
                 rate = handle.getframerate()
@@ -95,7 +106,7 @@ class WindowsTextToSpeech:
 
     ``before``/``after`` bracket every utterance (the listener uses them to
     mute the microphone), ``on_level`` receives the current loudness in
-    0..1 about 33 times a second while speaking (the avatar's mouth), and
+    0..1 about 33 times a second while speaking (TARS's speech gestures), and
     ``on_finished`` for each utterance runs after it has been played.
     Falls back to a PowerShell SAPI process if in-process synthesis fails.
     """
@@ -110,11 +121,14 @@ class WindowsTextToSpeech:
         on_level: Level | None = None,
         voice: str | None = None,
         rate: int = 0,
+        pitch: int = 0,
+        character: float = 0,
     ) -> None:
         self._before = before or (lambda: None)
         self._after = after or (lambda: None)
         self._on_level = on_level or (lambda _level: None)
-        self._synth = SapiSynthesizer(voice, rate)
+        self._synth = SapiSynthesizer(voice, rate, pitch)
+        self._character = float(character)
         self._queue: queue.Queue[_Utterance | None] = queue.Queue()
         self._interrupt = threading.Event()
         self._speaking = threading.Event()
@@ -131,6 +145,11 @@ class WindowsTextToSpeech:
             on_finished()
             return
         self._queue.put(_Utterance(text, on_finished))
+
+    def configure(self, *, voice: str | None = None, rate: int = 0, pitch: int = 0, character: float = 0) -> None:
+        """Change the voice live (from the control panel); applies from the next utterance."""
+        self._synth = SapiSynthesizer(voice, rate, pitch)
+        self._character = float(character)
 
     @property
     def speaking(self) -> bool:
@@ -186,7 +205,10 @@ class WindowsTextToSpeech:
         self._play(samples, rate)
 
     def _synthesize(self, text: str) -> tuple[np.ndarray, int]:
-        return self._synth.render(text)
+        from aura.voice.voice_fx import tars_voice
+
+        samples, rate = self._synth.render(text)
+        return tars_voice(samples, rate, self._character), rate
 
     def _play(self, samples: np.ndarray, rate: int) -> None:
         import sounddevice as sd
@@ -237,7 +259,7 @@ class WindowsTextToSpeech:
         )
         process = subprocess.Popen(["powershell.exe", "-NoProfile", "-Command", script],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        # No samples to meter: a simple open/close so the avatar still moves.
+        # No samples to meter: a simple open/close so TARS still gestures.
         open_mouth = True
         while process.poll() is None:
             if self._interrupt.is_set():

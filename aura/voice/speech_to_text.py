@@ -68,7 +68,7 @@ class WhisperTranscriber:
         if not self._ready.wait(timeout=60) or self._model is None:
             return Transcription(error=f"Offline speech recognition isn't ready: {self._error or 'still loading'}.")
         if len(audio) < SAMPLE_RATE // 4:
-            return Transcription(error="I didn't quite catch that, sir.")
+            return Transcription(error="I didn't catch that.")
         samples = audio.astype(np.float32) / 32768.0
         try:
             segments, _info = self._model.transcribe(
@@ -77,7 +77,7 @@ class WhisperTranscriber:
             text = " ".join(segment.text.strip() for segment in segments).strip()
         except Exception as exc:
             return Transcription(error=f"Speech recognition failed: {exc}")
-        return Transcription(text=text) if text else Transcription(error="I couldn't quite make that out, sir.")
+        return Transcription(text=text) if text else Transcription(error="I couldn't make that out.")
 
 
 class VoskTranscriber:
@@ -98,7 +98,7 @@ class VoskTranscriber:
         rec = vosk.KaldiRecognizer(self._model, SAMPLE_RATE)
         rec.AcceptWaveform(audio.tobytes())
         text = json.loads(rec.FinalResult()).get("text", "").strip()
-        return Transcription(text=text) if text else Transcription(error="I couldn't quite make that out, sir.")
+        return Transcription(text=text) if text else Transcription(error="I couldn't make that out.")
 
 
 class GoogleTranscriber:
@@ -118,7 +118,7 @@ class GoogleTranscriber:
             text = sr.Recognizer().recognize_google(sr.AudioData(audio.tobytes(), SAMPLE_RATE, 2), language=self._language)
             return Transcription(text=text)
         except sr.UnknownValueError:
-            return Transcription(error="I couldn't understand that, sir. Try speaking closer to the microphone.")
+            return Transcription(error="I couldn't understand that. Try speaking closer to the microphone.")
         except sr.RequestError:
             return Transcription(error="Speech recognition needs an internet connection right now.")
         except Exception as exc:

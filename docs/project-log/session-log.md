@@ -5,7 +5,28 @@ is next. The full roadmap is at the bottom.
 
 ---
 
-## 2026-09-20 — Live2D character avatar and follow-up listening
+## 2026-11-27 — TARS: 3D robot, personality dials, voice, cleanup
+
+- New `aura/tars/` package (rig, animator, shaders, GL stage, screens,
+  software fallback) replaces `aura/avatar/` (Live2D, orb, JARVIS HUD) and
+  `ui/desktop_window.py` is replaced by `ui/main_window.py` + `widgets.py` +
+  `style.py`. Design notes: TARS proportions from scale replicas (~2.5:1
+  height to width), hip axle high on the slabs; walking and the
+  eight-spoke "double rimless wheel" follow the published TARS-inspired
+  locomotion work (arXiv 2510.05001).
+- `aura/personality/` + rewritten offline responder; LLM prompts now come
+  from one place.
+- `voice/voice_fx.py` (length-preserving DSP) and SAPI XML pitch;
+  `TextToSpeech.configure()` for live changes; listener reports `on_level`.
+- Verified: 175 tests pass (new: `test_tars.py`, `test_personality.py`);
+  `--selftest` all OK including "3D stage: OpenGL 3.3 core"; the desktop
+  app starts cleanly (wake word, Whisper, mic, GL stage); window and stage
+  screenshots checked for idle, speaking and wheel mode, plus the software
+  renderer.
+- Not done: real-voice tuning of the processing chain by ear; phoneme-level
+  speech gestures; walking anywhere but along TARS's facing direction.
+
+ — Live2D character avatar and follow-up listening
 
 - `aura/avatar/live2d_widget.py`: `Live2DCharacter(QOpenGLWidget)` with the
   same contract as the orb (`set_state`, `set_mouth_open`). Uses `live2d-py`

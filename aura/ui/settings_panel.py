@@ -1,97 +1,36 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QSpinBox, QVBoxLayout, QWidget,
 )
 
 from aura.config.settings import get_settings
+from aura.ui import style
 from aura.utils import startup
 from aura.voice.audio import AudioManager
 
 
 class SettingsPanel(QWidget):
-    """Every user-facing setting, grouped: voice, behaviour, models, Windows."""
+    """System settings: microphone and speech, behaviour, models, Windows.
+
+    Personality, voice character and the 3D stage are live controls in the
+    main window's Controls drawer; this window holds the rest.
+    """
+
+    saved = Signal()
 
     def __init__(self, listener=None, parent=None) -> None:
         super().__init__(parent)
         self.settings = get_settings()
         self.listener = listener
 
-        self.setWindowTitle("AURA Settings")
+        self.setWindowTitle("AURA — Settings")
         self.setMinimumWidth(440)
         self.setWindowFlags(Qt.WindowType.Window)
-        self.setStyleSheet("""
-            QWidget {
-                background-color: #0D1117;
-                color: #E2E8F0;
-                font-family: 'Segoe UI';
-                font-size: 9pt;
-            }
-            QGroupBox {
-                color: #00DCFF;
-                border: 1px solid rgba(0, 220, 255, 50);
-                border-radius: 8px;
-                margin-top: 10px;
-                padding-top: 10px;
-                font-weight: bold;
-                font-size: 9pt;
-            }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                left: 10px;
-                padding: 0 4px;
-            }
-            QComboBox, QLineEdit, QSpinBox {
-                background-color: #1A2030;
-                color: #E2E8F0;
-                border: 1px solid rgba(0, 220, 255, 60);
-                border-radius: 6px;
-                padding: 4px 8px;
-                min-height: 22px;
-            }
-            QComboBox:focus, QLineEdit:focus, QSpinBox:focus {
-                border: 1px solid rgba(0, 220, 255, 180);
-            }
-            QComboBox::drop-down { border: none; }
-            QComboBox QAbstractItemView {
-                background-color: #1A2030;
-                color: #E2E8F0;
-                selection-background-color: rgba(0, 180, 220, 120);
-            }
-            QCheckBox { color: #CBD5E1; spacing: 8px; }
-            QCheckBox::indicator {
-                width: 15px; height: 15px;
-                border-radius: 4px;
-                border: 1px solid rgba(0, 220, 255, 100);
-                background: #1A2030;
-            }
-            QCheckBox::indicator:checked {
-                background: rgba(0, 200, 255, 180);
-            }
-            QPushButton {
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                    stop:0 rgba(0, 160, 200, 180), stop:1 rgba(0, 80, 140, 180));
-                color: white;
-                border: 1px solid rgba(0, 220, 255, 120);
-                border-radius: 8px;
-                padding: 5px 18px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                    stop:0 rgba(0, 200, 240, 210), stop:1 rgba(0, 110, 180, 210));
-            }
-            QPushButton:pressed { background: rgba(0, 60, 110, 200); }
-            QLabel { color: #94A3B8; background: transparent; }
-            QScrollBar:vertical {
-                background: #0D1117; width: 8px; border-radius: 4px;
-            }
-            QScrollBar::handle:vertical {
-                background: rgba(0, 220, 255, 80); border-radius: 4px;
-            }
-        """)
+        self.setObjectName("settingsWindow")
+        self.setStyleSheet(style.SHEET)
 
         self._init_ui()
 
@@ -140,43 +79,17 @@ class SettingsPanel(QWidget):
         form.addRow("Speech recognition:", self.cmb_stt)
 
         self.cmb_voice = QComboBox()
-        self.cmb_voice.addItem("Default Windows voice", "default")
+        self.cmb_voice.addItem("Automatic (deepest available)", "default")
         for name in self._voice_names():
             self.cmb_voice.addItem(name, name.lower())
         self._select(self.cmb_voice, str(self.settings.get("tts_voice", "default")).lower(), contains=True)
-        form.addRow("AURA's voice:", self.cmb_voice)
+        form.addRow("Base voice:", self.cmb_voice)
+        note = QLabel("Pitch, pace and the mechanical character are on the Controls panel in the main window.")
+        note.setProperty("role", "dim")
+        note.setWordWrap(True)
+        form.addRow("", note)
 
-        self.spn_rate = QSpinBox()
-        self.spn_rate.setRange(-10, 10)
-        self.spn_rate.setValue(int(self.settings.get("tts_rate", 0) or 0))
-        form.addRow("Speaking rate:", self.spn_rate)
         layout.addWidget(voice)
-
-        # ---- Avatar -----------------------------------------------------
-        avatar = QGroupBox("Avatar")
-        form = QFormLayout(avatar)
-        self.cmb_avatar = QComboBox()
-        self.cmb_avatar.addItem("Anime character (Live2D)", "live2d")
-        self.cmb_avatar.addItem("Orb", "orb")
-        self.cmb_avatar.addItem("J.A.R.V.I.S HUD", "jarvis")
-        self._select(self.cmb_avatar, str(self.settings.get("avatar_style", "live2d")))
-        form.addRow("Style:", self.cmb_avatar)
-        self.cmb_character = QComboBox()
-        for name in ("Haru", "Hiyori", "Mao", "Natori"):
-            self.cmb_character.addItem(name, name)
-        self._select(self.cmb_character, str(self.settings.get("avatar_model", "Haru")))
-        form.addRow("Character:", self.cmb_character)
-        self.spn_zoom = QSpinBox()
-        self.spn_zoom.setRange(10, 40)
-        self.spn_zoom.setSuffix(" /10")
-        self.spn_zoom.setValue(int(float(self.settings.get("avatar_zoom", 2.5)) * 10))
-        self.spn_zoom.setToolTip("Framing: 10 = full body, 25 = bust, 40 = face")
-        form.addRow("Zoom:", self.spn_zoom)
-        self.lbl_avatar_note = QLabel("Changes to the avatar apply after restarting AURA. "
-                                      "Characters download on first use (a few MB).")
-        self.lbl_avatar_note.setWordWrap(True)
-        form.addRow("", self.lbl_avatar_note)
-        layout.addWidget(avatar)
 
         # ---- Behaviour --------------------------------------------------
         behaviour = QGroupBox("Behaviour")
@@ -262,17 +175,11 @@ class SettingsPanel(QWidget):
         mic_changed = mic_index is not None and mic_index != s.get("microphone_index")
         if mic_index is not None:
             s.set("microphone_index", mic_index)
-        s.set("avatar_style", self.cmb_avatar.currentData())
-        s.set("avatar_model", self.cmb_character.currentData())
-        zoom = self.spn_zoom.value() / 10
-        s.set("avatar_zoom", zoom)
-        s.set("avatar_offset_y", round(-0.6 * (zoom - 1.0), 2))  # keep the head in frame as zoom changes
         s.set("wake_word_enabled", self.chk_wake_word.isChecked())
         s.set("wake_ack", self.txt_ack.text().strip())
         s.set("follow_up_seconds", self.spn_follow_up.value())
         s.set("stt_engine", self.cmb_stt.currentData())
         s.set("tts_voice", self.cmb_voice.currentData())
-        s.set("tts_rate", self.spn_rate.value())
         s.set("confirm_dangerous_actions", self.chk_confirm.isChecked())
         s.set("startup_greeting", self.chk_greeting.isChecked())
         s.set("startup_briefing", self.chk_briefing.isChecked())
@@ -290,4 +197,5 @@ class SettingsPanel(QWidget):
 
         if mic_changed and self.listener is not None:
             self.listener.restart_audio()
+        self.saved.emit()
         self.hide()

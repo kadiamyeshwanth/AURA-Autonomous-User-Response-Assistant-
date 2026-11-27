@@ -6,7 +6,7 @@ from aura.core.models import AssistantState
 
 
 class StateManager:
-    """Single source of truth for UI/avatar-facing assistant state.
+    """Single source of truth for the UI- and TARS-facing assistant state.
     
     Accepts both ``AssistantState`` enum values and plain strings for
     convenience (strings are coerced to the matching enum member).

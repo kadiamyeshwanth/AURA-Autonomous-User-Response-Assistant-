@@ -1,18 +1,17 @@
 from __future__ import annotations
 
+import logging
 import os
 import time
 
 from aura.config.settings import get_settings
+from aura.personality import PersonalityProfile
+
+logger = logging.getLogger(__name__)
 
 
 class AIConversation:
     """Optional OpenAI-backed conversation, used when Ollama is unavailable."""
-
-    _INSTRUCTIONS = """You are AURA, a highly advanced, efficient, and polite Windows desktop assistant.
-You speak with the crisp, professional, and loyal persona of J.A.R.V.I.S. from Iron Man. Address the user respectfully as 'boss' or 'sir'. Be concise and direct. Maintain context from the conversation.
-A separate command system performs computer actions; its results appear as earlier assistant messages. Never claim you performed or will perform an action yourself.
-If the user asks for a computer action, say the command system did not recognise it and suggest a clearer phrasing."""
 
     def __init__(self) -> None:
         self._api_key = os.getenv("OPENAI_API_KEY")
@@ -28,16 +27,21 @@ If the user asks for a computer action, say the command system did not recognise
             return None
         try:
             from openai import OpenAI
-            client = OpenAI(api_key=self._api_key)
+            # Bounded: a spoken reply can't wait on the SDK's default retries.
+            client = OpenAI(api_key=self._api_key, timeout=8.0, max_retries=0)
             response = client.responses.create(
                 model=self._model,
-                instructions=self._INSTRUCTIONS,
+                instructions=PersonalityProfile.from_settings().system_prompt(),
                 input=[*(history or []), {"role": "user", "content": text}],
             )
             answer = response.output_text.strip()
-            return answer or "I had a brief moment of digital silence. Please ask again."
-        except Exception:
+            return answer or "I drew a blank. Ask me again."
+        except Exception as exc:
             # Let the local responder handle the response instead of exposing
-            # an API failure as the assistant's only answer.
-            self._unavailable_until = time.monotonic() + 60
+            # an API failure as the assistant's only answer. Quota and key
+            # problems don't clear up in a minute, so they back off longer.
+            kind = type(exc).__name__
+            pause = 900 if kind in {"RateLimitError", "AuthenticationError", "PermissionDeniedError"} else 60
+            logger.warning("OpenAI conversation failed (%s); using local replies for %d s", kind, pause)
+            self._unavailable_until = time.monotonic() + pause
             return None

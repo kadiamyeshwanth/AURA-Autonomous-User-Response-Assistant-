@@ -25,11 +25,12 @@ from aura.conversation.ai_responder import AIConversation
 from aura.conversation.local_responder import LocalAIConversation
 from aura.conversation.ollama import OllamaClient
 from aura.conversation.responder import ConversationResponder
+from aura.personality import handle_setting_command
 from aura.core.command_planner import CommandPlanner
 from aura.core.audit import CommandAudit
 from aura.core.context import ConversationContext
 from aura.core.describe import describe_intent
-from aura.core.models import ActionResult, AssistantState, Intent, RiskLevel
+from aura.core.models import ActionResult, AssistantState, Intent
 from aura.core.state_manager import StateManager
 from aura.knowledge import KnowledgeAction
 from aura.memory.long_term import LongTermMemory
@@ -125,6 +126,13 @@ class Assistant:
         logger.info("User: %r", text)
         self.short_term.add("user", text)
         self.state.set(AssistantState.THINKING)
+
+        # --- Personality dials ("set humor to 60 percent") are handled before anything else.
+        if self._pending_intent is None and (reply := handle_setting_command(text, self._settings)) is not None:
+            self.state.set(AssistantState.SUCCESS)
+            result = ActionResult(True, reply, AssistantState.SUCCESS)
+            self._finish_turn(text, "PERSONALITY", result)
+            return result
 
         # --- Workflows take priority over ordinary parsing.  Their steps still
         # pass through the same planner and safety policy as spoken commands.
@@ -741,7 +749,7 @@ class Assistant:
 
         # Fallback — should not happen in normal use
         logger.warning("Unhandled intent: %s", n)
-        return ExecutionResult(False, f"I'm afraid that capability isn't available yet, sir. Try rephrasing your request.")
+        return ExecutionResult(False, "That capability isn't available yet. Try rephrasing the request.")
 
     def _notes_roots(self) -> list[str]:
         roots = [str(r) for r in (self._settings.get("notes_roots") or [])]

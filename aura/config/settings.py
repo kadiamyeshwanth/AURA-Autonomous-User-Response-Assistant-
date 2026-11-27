@@ -12,36 +12,43 @@ logger = logging.getLogger(__name__)
 _DEFAULTS: dict[str, Any] = {
     "wake_word_enabled": True,
     "wake_word": "aura",
-    "wake_ack": "Sir?",
+    "wake_ack": "Yes?",
     "follow_up_seconds": 5,      # after AURA answers, keep listening this long without the wake word (0 = off)
     "stt_engine": "auto",        # auto | whisper | vosk | google
     "whisper_model": "base.en",
     "microphone_index": None,
-    "tts_voice": "default",      # substring of a Windows voice name, e.g. "zira"
-    "tts_rate": 0,               # SAPI rate, -10 (slow) .. 10 (fast)
-    "avatar_visible": True,
-    "avatar_x": None,
-    "avatar_y": None,
-    "avatar_size": 180,
-    "avatar_style": "live2d",    # "live2d" (anime character) or "orb"
-    "avatar_model": "Haru",      # a Live2D sample character: Haru, Hiyori, Mao, Natori
-    "avatar_zoom": 2.5,          # bust framing for the character
-    "avatar_offset_y": -1.5,
+    "tts_voice": "default",      # substring of a Windows voice name; "default" prefers a male voice (David/Mark)
+    "tts_rate": -1,              # SAPI rate, -10 (slow) .. 10 (fast); TARS speaks at a measured pace
+    "voice_pitch": -4,           # SAPI pitch shift, -10 (deep) .. 10
+    "voice_character": 45,       # 0 = plain voice, 100 = strongly mechanical (TARS-style processing)
+    # Personality dials (also settable by voice: "set humor to 60 percent")
+    "humor": 75,
+    "sarcasm": 40,
+    "honesty": 90,
+    "professionalism": 60,
+    "response_length": "brief",  # brief | balanced | detailed
+    # Window and 3D stage
+    "window_visible": True,
+    "window_geometry": None,     # [x, y, width, height]
+    "conversation_panel": True,
+    "stage_auto_orbit": True,    # slow cinematic camera drift when idle
+    "stage_reflections": True,
+    "stage_floor_grid": True,
+    "stage_renderer": "auto",    # auto | opengl | software
     "debug_mode": False,
-    "theme": "dark",
     "startup_greeting": True,
     "confirm_dangerous_actions": True,
     "ollama_model": "gemma3",
     "llm_intent_enabled": True,
     "first_run_done": False,
     "startup_briefing": False,   # speak the daily briefing after the greeting
-    "screen_awareness_enabled": True,
+    "screen_awareness_enabled": True,  # "what's this error?" sends a screenshot to the LOCAL model only
     "safe_mode": False,          # only read-only actions until "exit safe mode"
     "notes_roots": [],           # folders indexed for "search my notes"; or: remember that my notes folder is ...
     "api_enabled": False,        # local HTTP API for scripts / a phone (POST /command)
     "api_bind": "127.0.0.1",     # "0.0.0.0" to allow other devices on the network
     "api_port": 8765,
-    "api_token": "",             # generated on first start; send as Authorization: Bearer <token>  # "what's this error?" sends a screenshot to the LOCAL model only
+    "api_token": "",             # generated on first start; send as Authorization: Bearer <token>
     "weather_city": "",          # or say: remember that my city is Hyderabad
     "calendar_ics": "",          # private iCal URL or .ics path; or say: remember that my calendar link is ...
     "project_roots": [],         # extra folders to search for "open my X project"

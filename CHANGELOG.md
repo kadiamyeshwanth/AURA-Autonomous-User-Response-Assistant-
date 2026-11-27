@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **TARS.** AURA's interface is now a real-time 3D robot modelled on TARS
+  from *Interstellar*: four articulated brushed-aluminium slabs on a hip
+  axle, rendered with OpenGL 3.3 (PBR metal, studio reflections, shadows,
+  reflective deck) and animated by a mechanical rig: idle servo
+  adjustments, listening lean, ticking "thinking" ripple, speech gestures,
+  attention snaps, a compass-gait walk and the wheel transform with
+  rolling. Its four screens show state, the mic level, the voice waveform
+  and the reply. Software renderer fallback without GL.
+- New main window built around the robot: HUD top bar, conversation log,
+  live Controls drawer, voice meter and command bar; Esc or a click
+  interrupts speech; closing hides to the tray.
+- TARS-style personality with humor, sarcasm, honesty and professionalism
+  dials plus response length, settable by voice ("set humor to 60
+  percent"). One profile drives the LLM prompt and the offline replies; no
+  more "sir"/"boss".
+- Voice: deepest installed voice by default, lowered pitch and an original
+  mechanical processing chain; pitch, pace and character are live.
+- Removed: the Live2D character, orb and JARVIS avatars, the floating
+  bubble window, `live2d-py` and the unused `keyboard` dependency, the
+  scratch `test_mic.py`, unused imports and the unread `theme` setting.
+- Fixed: `pip install .` packaged only the top-level `aura` package; the
+  OpenAI fallback could stall a reply ~25 s on a rate-limited key (now one
+  bounded attempt and a 15-minute back-off); a GitHub test depended on the
+  checkout having no remote; concurrent typed commands could race.
+
 - Live2D anime character as the avatar (Haru/Hiyori/Mao/Natori samples,
   downloaded on first use), with expressions per state, lip sync, idle
   motions and cursor tracking; orb fallback.
