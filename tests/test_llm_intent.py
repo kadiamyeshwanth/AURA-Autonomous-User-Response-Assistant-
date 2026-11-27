@@ -2,7 +2,6 @@
 import json
 import unittest
 
-from aura.conversation.local_responder import LocalAIConversation
 from aura.conversation.ollama import OllamaClient
 from aura.core.assistant import Assistant
 from aura.nlp.llm_intent import LLMIntentClassifier
@@ -105,17 +104,6 @@ class AssistantFallbackTests(IsolatedAuraTestCase):
         assistant._classifier = LLMIntentClassifier(client)
         assistant.handle("I need to see my downloads")
         self.assertEqual(client.calls, [])
-
-    def test_conversation_sees_what_the_command_system_did(self):
-        assistant = Assistant(dry_run=True)
-        client = FakeOllama("Yes, Chrome is open.")
-        assistant._local_conversation = LocalAIConversation(client)
-        assistant.handle("open chrome")
-        assistant.handle("is my browser open?")
-        history = [m for m in client.calls[-1]["messages"] if m["role"] != "system"]
-        self.assertEqual(history[0], {"role": "user", "content": "open chrome"})
-        self.assertEqual(history[1], {"role": "assistant", "content": "I would open Chrome."})
-        self.assertEqual(history[-1], {"role": "user", "content": "is my browser open?"})
 
 
 if __name__ == "__main__":

@@ -5,26 +5,64 @@ Updated 2026-09-19 after roadmap Phase 4 (planner, notes, safe mode, API).
 ## The path of one utterance
 
 ```
-text or voice
-  → Assistant.handle
-      → WorkflowRegistry.match          exact-trigger YAML workflows win outright
-      → PluginRegistry.match            user Python plugins (~/.aura/plugins) next
-      → IntentParser.parse_multiple     deterministic regex, original casing kept
-      → LLMPlanner.plan                 UNKNOWN + sequencing words → ordered steps, read back first
-      → LLMIntentClassifier.classify    only if regex says UNKNOWN and the text reads like a request
-      → (pending confirmation?)         yes/no/new-command handling
-      → CommandPlanner                  one intent, or several in sequence
-          → Assistant._execute_intent
-              → _resolve_references     "this file", "it", "that" → ConversationContext
-              → discovery               unknown app names → OPEN_DISCOVERED_APPLICATION
-              → _preflight              refusals that need no confirmation
-              → SecurityPolicy.evaluate safe / confirm / high-risk
-              → _run_action             dispatch to an action module
-  → ActionResult (response text, final state, optional confirmation)
-  → UI shows it, TTS speaks it, StateManager drives TARS's animation
+text, voice (Whisper) or POST /command
+  → Brain.respond (aura/brain/brain.py)           one turn at a time, cancellable
+      1. personality dials ("set humor to 60%")   → instant reply
+      2. pending yes/no                            → run or cancel the held action
+      3. direct command (parser hit on an allowlisted, unambiguous intent)
+             → Assistant.handle(use_llm=False)    → its answer, success or honest failure
+      4. language model, streaming, with tools (ProviderManager: Groq → Ollama → …)
+             system prompt = persona + guide + environment + relevant memories + summary
+                             + this turn's humor/sarcasm directive
+             local model only: clear lookups (system status, file search, fresh news) run first
+             tool calls → ToolRegistry → results → model again (≤ 6 rounds)
+             StyleFilter: drops chatbot filler, LaTeX → plain maths, per sentence
+             honesty guards: unbacked action/lookup claims get a spoken correction
+      (no model reachable → direct commands still run; otherwise an honest "offline" reply)
+  → events: Delta (text) · ToolActivity · TurnResult (timings, provider)
+  → MainWindow: transcript (markdown) + SentenceChunker → Speaker stream (Kokoro) → TARS state
+```
+
+Inside the command system (`Assistant.handle`):
+
+```
+  → WorkflowRegistry.match / PluginRegistry.match / IntentParser.parse_multiple
+  → (use_llm) LLMPlanner / LLMIntentClassifier for UNKNOWN requests (legacy path; the brain passes use_llm=False)
+  → CommandPlanner → _execute_intent → _resolve_references → _preflight → SecurityPolicy → action module
+  → ActionResult (UNKNOWN → "I don't recognise that as a command"; conversation is the brain's job)
 ```
 
 `AssistantState` moves IDLE → THINKING → EXECUTING → SUCCESS/ERROR → SPEAKING → IDLE.
+
+## Brain (`aura/brain`)
+
+- `providers.py` — `Provider` (OpenAI-compatible Chat Completions, streaming,
+  tool calls accumulated from deltas; presets groq/openai/gemini/custom;
+  one HTTP client per provider, no SDK retries) and `OllamaProvider` (native
+  `/api/chat`: `num_ctx` 8192 instead of the 4096 default that silently
+  truncated AURA's prompt, `keep_alive` 10 min, `warm_up()`). Errors are
+  classified (`auth`, `quota`, `rate_limit`, `network`, `timeout`, `model`,
+  …) with per-kind cooldowns; `ProviderManager` skips unconfigured/cooling
+  providers and explains why none is available. Keys come only from
+  environment variables (`GROQ_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
+  `AURA_LLM_API_KEY`) and are never logged.
+- `brain.py` — the conversation manager described above; history window by
+  character budget (9k local, 28k cloud), older turns summarised in the
+  background into `summary`; conversation saved to `conversation.json`.
+- `tools.py` — `computer` (plain-English command → command system, so its
+  policy and confirmations apply), `system_status`, `web_search`,
+  `read_webpage`, `find_files`, `list_folder`, `read_file` (text, code, PDF
+  via pypdf, DOCX), `write_file` (new files in the user's folders run;
+  overwrite/append/outside ask), `run_command` (PowerShell: read-only
+  allowlist runs, chaining/everything else asks, destructive patterns are
+  refused), `remember` / `forget` / `list_memories`.
+- `research.py` — DuckDuckGo via `ddgs` (backends auto → yahoo → google;
+  measured that single backends return nothing at times), page fetch with
+  readable-text extraction; private/loopback addresses refused (no SSRF into
+  the LAN or AURA's own API).
+- `memory.py` — one store with the command system (`memory.json`), BM25
+  retrieval of relevant items (whole store when ≤ 8), secrets refused,
+  `memory_enabled` switch.
 
 ## Core (`aura/core`)
 
@@ -126,15 +164,10 @@ remember, setting, dry_run).
 
 ## Conversation (`aura/conversation`)
 
-- `ollama.py` — `OllamaClient`: model from settings/env, 30-second
-  unavailable cache, optional JSON schema.
-- `local_responder.py` — Ollama chat with the shared short-term history;
-  system prompt forbids claiming actions.
-- `ai_responder.py` — OpenAI Responses API, same contract, used when Ollama
-  is down.
-- `responder.py` — canned personality replies as the last resort.
-
-Order in `Assistant._respond_conversation`: Ollama → OpenAI → canned.
+- `ollama.py` — `OllamaClient` for the features that still call Ollama
+  directly: screen questions (vision model), note answers, and the
+  command system's legacy intent guesser. Conversation itself is the
+  brain's (`aura/brain`).
 
 ## Memory (`aura/memory`)
 
@@ -151,8 +184,9 @@ AudioManager (one sounddevice stream, 30 ms frames @ 16 kHz)
   → VoiceListener thread
       idle:    WakeWordDetector.feed(frame)      Vosk, grammar ["aura", "hey aura", "[unk]"]
       wake:    speak("Yes?") with the mic muted → Endpointer trims one utterance
-      capture: Transcriber.transcribe(audio)     Whisper base.en → Vosk → Google
-      → on_command(Transcription)                → DesktopWindow → Assistant
+      capture: Transcriber.transcribe(audio)     Whisper base.en (+ technical vocabulary prompt) → Vosk → Google
+      speaking: only the wake word is checked    → barge-in: stop speech, capture
+      → on_command(Transcription)                → MainWindow → Brain
 ```
 
 - `audio.py` — `AudioManager`: the only microphone owner. Opens the device at
@@ -170,11 +204,19 @@ AudioManager (one sounddevice stream, 30 ms frames @ 16 kHz)
 - `listener.py` — `VoiceListener`: wake → ack → capture → transcribe, plus
   `capture_once()` for the Start button, `mute()/unmute()` around TTS,
   `restart_audio()` when the device changes, timeouts back to idle.
-- `text_to_speech.py` — `WindowsTextToSpeech`: in-process SAPI (comtypes)
-  renders PCM, a worker thread plays it through sounddevice one utterance
-  at a time, `on_level` reports loudness every 30 ms for lip sync,
-  `stop()` interrupts; before/after hooks mute the listener. PowerShell
-  SAPI is the fallback.
+- `text_to_speech.py` — `Speaker`: a synthesis thread renders the next
+  sentence while the playback thread plays the current one through one open
+  output stream; a reply is a *group* (`stream()` → `feed()` … `close()`), so
+  the mic is muted for the whole reply, not per sentence; `stop()` cuts
+  immediately, `pause()/resume()`. Synthesizers: `KokoroSynthesizer`
+  (Kokoro-82M ONNX on CPU, 4 threads — measured fastest on the hybrid CPU;
+  fixed voice blend; duration-preserving pitch shift) and `SapiSynthesizer`;
+  PowerShell SAPI as the last resort.
+- `speech_text.py` — `to_speech()` (markdown, code, links off the audio;
+  abbreviations, units, technical terms expanded) and `SentenceChunker`
+  (first sentence out as soon as it ends; pieces kept ≤ ~110 chars because
+  Kokoro is ~0.3× real time on short inputs but ~0.65× on long ones).
+- `voice_fx.py` — the mechanical character chain applied to every voice.
 
 ## TARS stage (`aura/tars/`)
 
@@ -205,10 +247,12 @@ AudioManager (one sounddevice stream, 30 ms frames @ 16 kHz)
 ## Personality (`aura/personality/`)
 
 `PersonalityProfile` (humor, sarcasm, honesty, professionalism 0–100;
-`response_length`) from settings → `system_prompt()` for Ollama/OpenAI and
-`wants_joke()/wants_sarcasm()` for the offline `ConversationResponder`.
-`handle_setting_command(text)` applies "set humor to 60 percent", nudges
-("turn sarcasm down"), queries and length changes; `Assistant.handle`
+`response_length`, `formality`) → `persona_prompt()` (style guide written as
+tone descriptions, not quotable lines: a 7B model copied quoted examples
+verbatim) and `turn_directive()`, sampled per reply so the dials are rates
+(humor 75%, professionalism 0 → ~75% of replies are told to include a joke;
+tested over 2,000 samples). `handle_setting_command(text)` applies "set
+humor to 60 percent", nudges, formality and detail changes; the brain
 checks it first.
 
 ## UI (`aura/ui/`)

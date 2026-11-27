@@ -1,11 +1,10 @@
-"""Personality dials: settings, voice commands, prompt, and the offline responder."""
+"""Personality dials: settings, voice commands, the persona prompt, and voice processing."""
 import random
 import unittest
 
 import numpy as np
 
-from aura.conversation.responder import ConversationResponder
-from aura.personality import PersonalityProfile, handle_setting_command, system_prompt
+from aura.personality import PersonalityProfile, handle_setting_command, persona_prompt, turn_directive
 from aura.voice.text_to_speech import SapiSynthesizer
 from aura.voice.voice_fx import tars_voice
 from aura.config.settings import get_settings
@@ -16,6 +15,10 @@ class PersonalityCommandTests(IsolatedAuraTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.settings = get_settings()
+
+    def test_formality_by_voice(self):
+        self.assertIn("Professional", handle_setting_command("be more formal", self.settings))
+        self.assertEqual(self.settings.get("formality"), "professional")
 
     def test_set_humor_by_voice(self):
         reply = handle_setting_command("set humor to 60 percent", self.settings)
@@ -65,28 +68,24 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(PersonalityProfile(humor=0).joke_chance(), 0.0)
 
     def test_prompt_reflects_the_dials(self):
-        prompt = system_prompt(PersonalityProfile(humor=10, sarcasm=90, honesty=95, response_length="detailed"))
+        prompt = persona_prompt(PersonalityProfile(humor=10, sarcasm=90, honesty=95, response_length="detailed",
+                                                   formality="professional"))
         self.assertIn("humor 10%", prompt)
-        self.assertIn("no jokes", prompt)
+        self.assertIn("straight-faced", prompt)
         self.assertIn("Sarcasm is turned up", prompt)
         self.assertIn("blunt", prompt)
-        self.assertIn("complete answers", prompt)
-        self.assertIn("Never say you performed", prompt)
+        self.assertIn("DETAILED", prompt)
+        self.assertIn("PROFESSIONAL", prompt)
+        self.assertIn("Never call the user sir or boss", prompt)
 
-    def test_humor_dial_changes_offline_replies(self):
-        rng = random.Random(5)
-        dry = ConversationResponder(PersonalityProfile(humor=0, sarcasm=0), rng)
-        funny = ConversationResponder(PersonalityProfile(humor=100, sarcasm=0, professionalism=0), rng)
-        straight = set(ConversationResponder._LINES["mood"][0])
-        self.assertTrue(all(dry.respond("how are you") in straight for _ in range(20)))
-        self.assertTrue(all(funny.respond("how are you") not in straight for _ in range(20)))
-        self.assertIn("zero", dry.respond("tell me a joke"))
+    def test_turn_directive_follows_the_dials(self):
+        rng = random.Random(1)
+        never = PersonalityProfile(humor=0, sarcasm=0)
+        always = PersonalityProfile(humor=100, sarcasm=100, professionalism=0)
+        self.assertTrue(all("no joke this time" in turn_directive(never, rng) for _ in range(50)))
+        self.assertTrue(all("include exactly one" in turn_directive(always, rng) for _ in range(50)))
+        self.assertIn("serious", turn_directive(always, rng))
 
-    def test_no_butler_honorifics(self):
-        r = ConversationResponder(PersonalityProfile(humor=50, sarcasm=50), random.Random(1))
-        for text in ("hello", "who are you", "how are you", "thanks", "bye", "what can you do", "blah"):
-            for _ in range(10):
-                self.assertNotRegex(r.respond(text).lower(), r"\b(sir|boss)\b")
 
 
 class VoiceTests(unittest.TestCase):

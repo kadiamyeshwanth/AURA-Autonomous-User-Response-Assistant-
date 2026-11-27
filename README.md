@@ -8,19 +8,38 @@
 
 ## Overview
 
-AURA combines a deterministic parser with optional local AI:
+Every message (typed, spoken, or sent to the local API) goes to one brain:
 
 ~~~text
 Microphone or typed text
-  → wake word and speech recognition
-  → workflow / plugin / rule-based intent parser
-  → optional local Ollama intent and plan fallback
-  → permission policy and confirmation
-  → Windows action module
-  → response, speech, audit log, and TARS's animation state
+  → wake word and speech recognition (Whisper, technical vocabulary)
+  → brain:
+      personality commands and yes/no answers      → instant
+      clear commands ("open VS Code", "pause music") → command system, instant
+      everything else → language model, streaming, with tools:
+          computer actions · files · terminal · system status · web search · memory
+  → reply shown as it is written and spoken sentence by sentence (Kokoro neural voice)
+  → TARS animates the state
 ~~~
 
-Supported commands work without a cloud AI service. A locally running Ollama model improves paraphrase handling, multi-step planning, screen questions, note Q&A, and conversation. An OpenAI conversation fallback is optional and used only when configured.
+The language model is **Groq** (cloud, free tier, `openai/gpt-oss-120b`) with a **local Ollama** model (`qwen2.5:7b`) as the automatic fallback. Providers are switchable in config (Groq, Ollama, OpenAI, Gemini, or any OpenAI-compatible endpoint). Keys are read from environment variables only. If no model can answer, AURA says why and still runs direct commands; it never substitutes canned answers.
+
+### Setting up the brain
+
+1. Create a free API key at [console.groq.com](https://console.groq.com/keys).
+2. Store it for your Windows user (then restart AURA):
+
+   ~~~powershell
+   [Environment]::SetEnvironmentVariable("GROQ_API_KEY", "paste-your-key-here", "User")
+   ~~~
+
+3. Check it with a live, timed test:
+
+   ~~~powershell
+   python main.py --brain
+   ~~~
+
+The offline fallback needs [Ollama](https://ollama.com) and `ollama pull qwen2.5:7b` (about 4.7 GB; on a 6 GB GPU it runs ~80% on the GPU). It is only preloaded when no cloud key is set.
 
 ## TARS
 
@@ -54,7 +73,13 @@ Change them on the Controls panel or by voice: "set humor to 60 percent", "turn 
 
 ### Voice
 
-AURA speaks through Windows SAPI. By default it picks the deepest installed desktop voice and lowers the pitch; an original processing chain then adds a boxy, metallic body and an even level. No recording of the film's voice is used. Pitch, pace, and how mechanical it sounds are live sliders.
+AURA speaks with [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), a local neural TTS model (82M parameters, CPU). Its voice is a fixed blend of two deep male voices (`am_onyx` 60% + `bm_lewis` 40%), lowered slightly, with an original mechanical processing chain on top: an original identity, identical in every reply, not a clone of anyone. Replies are spoken sentence by sentence while the model is still writing; markdown, code and links are kept off the audio, and abbreviations, units and technical terms are expanded. Windows SAPI remains as a fallback. Pitch, pace and mechanical character are live sliders.
+
+Voice controls: **TALK** (or click TARS, Ctrl+Space) listens, and interrupts AURA if it is speaking; **Esc** or "stop" interrupts; saying "AURA" while it talks barges in (best with headphones); **MIC** mutes (Ctrl+M); **PAUSE** / resume (Ctrl+P); **REPEAT** (Ctrl+R, or "repeat that"); **LOOP** keeps the conversation going without the wake word.
+
+### Memory
+
+AURA remembers lasting facts you tell it (preferences, projects, names) in `memory.json`, retrieves only the ones relevant to each message, and keeps a rolling summary plus recent turns of the conversation in `conversation.json` so context survives restarts. It refuses to store passwords, keys, card/account numbers and ID numbers. View, delete, or switch memory off in Controls → Memory; "Clear conversation" forgets the chat history.
 
 ## Implemented capabilities
 
@@ -65,7 +90,7 @@ AURA speaks through Windows SAPI. By default it picks the deepest installed desk
 | Files and productivity | Create, find, open, rename, move, and recycle-bin-delete files; timers, reminders, focus sessions, tasks, daily briefings, memory, and conversational context. |
 | Development | Find/open projects, terminal access, Git status, and validated branch, checkout, commit, push, and pull actions. |
 | Personal data | Open-Meteo weather, private iCal/ICS calendars, GitHub pages inferred from a project origin remote, and local BM25 note search. |
-| Local AI | Ollama conversation, constrained intent classification, task planning, local screenshot questions, and grounded note answers. |
+| Brain | Streaming LLM conversation (Groq, local Ollama fallback) with tool calling: PC actions, files, terminal (validated), system status, web search with sources, memory. |
 | Extensions | YAML workflows, Python plugins, and an authenticated local HTTP API. |
 
 ## Safety and privacy
@@ -85,7 +110,7 @@ AURA speaks through Windows SAPI. By default it picks the deepest installed desk
 - A microphone for voice control
 - Windows SAPI voices for spoken responses
 
-For local AI-assisted features, install [Ollama](https://ollama.com/) and run a model such as <code>gemma3</code>.
+For the brain, a free Groq API key (see *Setting up the brain*) and, for the offline fallback, [Ollama](https://ollama.com/) with <code>qwen2.5:7b</code>.
 
 The first graphical run downloads the Vosk wake-word model and a Whisper model; an internet connection is required for those. The 3D robot needs no downloads.
 
@@ -110,14 +135,6 @@ If activation is unavailable, call the virtual-environment interpreter directly:
 
 Complete the first-run dialog, then use the wake word or the Start button/text input.
 
-### Optional local model
-
-~~~powershell
-ollama run gemma3
-~~~
-
-AURA uses <code>http://localhost:11434</code> and <code>gemma3</code> by default. Adjust the model in Settings or use <code>AURA_OLLAMA_HOST</code> and <code>AURA_OLLAMA_MODEL</code>. Rule-based commands remain available without Ollama.
-
 ## Running AURA
 
 ~~~powershell
@@ -125,6 +142,8 @@ python main.py
 python main.py --text "open calculator"
 python main.py --dry-run --text "move report.docx to Documents"
 python main.py --selftest
+python main.py --brain              # providers, models, and a timed live reply
+python scripts/eval_brain.py        # 25-case live evaluation of the brain
 python main.py --startup
 python main.py --version
 ~~~
@@ -224,8 +243,9 @@ aura\nlp\               rule parser and local-model fallbacks
 aura\voice\             audio, wake word, endpointing, STT, TTS, voice processing
 aura\tars\              3D TARS: rig, animator, shaders, OpenGL stage, software fallback, screens
 aura\ui\                main window and HUD, settings, tray, onboarding, shared style
-aura\personality\       humor/sarcasm/honesty/professionalism dials and the system prompt
-aura\conversation\      Ollama, optional OpenAI, and offline TARS-voice replies
+aura\brain\             providers, conversation manager, tools, web research, memory
+aura\personality\       humor/sarcasm/honesty/professionalism dials, persona and per-turn directives
+aura\conversation\      Ollama client for the vision and command-guess features
 aura\knowledge\         local note indexing and retrieval
 aura\security\          risk classification and policy
 aura\skills\            workflow registry

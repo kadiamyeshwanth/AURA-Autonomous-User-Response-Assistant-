@@ -71,13 +71,38 @@ class WhisperTranscriber:
             return Transcription(error="I didn't catch that.")
         samples = audio.astype(np.float32) / 32768.0
         try:
+            # A vocabulary prompt steers Whisper towards technical spellings (measured on
+            # synthetic speech: "Polsker SQL" → "PostgreSQL", "Aura" → "AURA"; +0.3 s).
             segments, _info = self._model.transcribe(
-                samples, beam_size=1, language="en", vad_filter=False, condition_on_previous_text=False
+                samples, beam_size=1, language="en", vad_filter=False, condition_on_previous_text=False,
+                initial_prompt=_VOCABULARY,
             )
-            text = " ".join(segment.text.strip() for segment in segments).strip()
+            kept = [s for s in segments if not (s.no_speech_prob > 0.6 and s.avg_logprob < -1.0)]
+            text = " ".join(segment.text.strip() for segment in kept).strip()
         except Exception as exc:
             return Transcription(error=f"Speech recognition failed: {exc}")
+        text = _correct(text)
+        if text.lower().strip(" .!?") in _HALLUCINATIONS:
+            return Transcription(error="I only heard noise.")
         return Transcription(text=text) if text else Transcription(error="I couldn't make that out.")
+
+
+_VOCABULARY = ("AURA, TARS, Python, Java, JavaScript, TypeScript, React, Node.js, SQL, PostgreSQL, MongoDB, MySQL, "
+               "API, REST, JSON, YAML, GitHub, git, VS Code, Kubernetes, Docker, nginx, linked list, binary search, "
+               "algorithm, Ollama, Groq, Linux, Windows.")
+# Whisper's classic outputs for silence or noise.
+_HALLUCINATIONS = {"thank you", "thanks for watching", "you", "bye", "thank you for watching", ""}
+_CORRECTIONS = {r"\bengine ?x\b": "nginx", r"\bpost ?gres ?q ?l\b": "PostgreSQL", r"\bmongo ?d ?b\b": "MongoDB",
+                r"\bjava ?script\b": "JavaScript", r"\btype ?script\b": "TypeScript", r"\bnode ?js\b": "Node.js",
+                r"\bv ?s ?code\b": "VS Code", r"\bgit ?hub\b": "GitHub", r"\bo ?llama\b": "Ollama"}
+
+
+def _correct(text: str) -> str:
+    import re
+
+    for pattern, fixed in _CORRECTIONS.items():
+        text = re.sub(pattern, fixed, text, flags=re.I)
+    return text
 
 
 class VoskTranscriber:

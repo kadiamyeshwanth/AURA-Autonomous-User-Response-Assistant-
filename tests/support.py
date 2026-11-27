@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from aura.config.settings import reset_settings
-from aura.conversation.ai_responder import AIConversation
+from aura.brain.providers import OllamaProvider
 from aura.conversation.ollama import OllamaClient
 
 
@@ -27,12 +27,13 @@ class IsolatedAuraTestCase(unittest.TestCase):
         env = {"AURA_HOME": self.aura_home}
         self._env = patch.dict(os.environ, env)
         self._env.start()
-        os.environ.pop("OPENAI_API_KEY", None)  # patch.dict restores it on stop
+        for key in ("OPENAI_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY", "AURA_LLM_API_KEY"):
+            os.environ.pop(key, None)  # patch.dict restores them on stop: cloud providers unconfigured
 
-        # Offline: Ollama is reported unavailable, OpenAI is unconfigured.
+        # Offline: the local Ollama server is reported unavailable to every client.
         self._ollama = patch.object(OllamaClient, "available", return_value=False)
         self._ollama.start()
-        self._openai = patch.object(AIConversation, "respond", return_value=None)
+        self._openai = patch.object(OllamaProvider, "reachable", return_value=False)
         self._openai.start()
 
         reset_settings()

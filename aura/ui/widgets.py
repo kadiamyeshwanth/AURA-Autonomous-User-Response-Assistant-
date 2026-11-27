@@ -96,7 +96,8 @@ class Transcript(Glass):
         self._scroll.setWidget(body)
         layout.addWidget(self._scroll)
 
-    def add(self, who: str, text: str) -> None:
+    def add(self, who: str, text: str) -> QLabel:
+        """Add a message; returns its label so a streamed reply can grow in place."""
         tars = who == "aura"
         entry = QWidget()
         col = QVBoxLayout(entry)
@@ -104,20 +105,47 @@ class Transcript(Glass):
         col.setSpacing(2)
         label = QLabel("TARS" if tars else "YOU")
         label.setProperty("role", "caps")
-        msg = QLabel(text)
+        msg = QLabel()
         msg.setWordWrap(True)
-        msg.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        msg.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        msg.setOpenExternalLinks(True)
         msg.setStyleSheet(f"color: {style.TEXT if tars else '#A9B6C0'}; font-size: 10pt;")
         align = Qt.AlignmentFlag.AlignLeft if tars else Qt.AlignmentFlag.AlignRight
         label.setAlignment(align)
         msg.setAlignment(align)
         col.addWidget(label)
         col.addWidget(msg)
-        self._list.insertWidget(self._list.count(), entry)
-        while self._list.count() > 81:            # keep the last 80 lines
+        self.update_text(msg, text, markdown=tars)
+        self._append(entry)
+        return msg
+
+    def update_text(self, msg: QLabel, text: str, *, markdown: bool = True) -> None:
+        msg.setTextFormat(Qt.TextFormat.MarkdownText if markdown else Qt.TextFormat.PlainText)
+        msg.setText(text)
+        self._scroll_down()
+
+    def note(self, text: str) -> None:
+        """A small activity line (a tool that ran)."""
+        line = QLabel(text)
+        line.setWordWrap(True)
+        line.setStyleSheet(f"color: {style.DIM}; font-family: {style.MONO}; font-size: 8pt;")
+        self._append(line)
+
+    def clear(self) -> None:
+        while self._list.count() > 1:
             old = self._list.takeAt(1).widget()
             if old:
                 old.deleteLater()
+
+    def _append(self, widget: QWidget) -> None:
+        self._list.insertWidget(self._list.count(), widget)
+        while self._list.count() > 121:            # keep the last 120 entries
+            old = self._list.takeAt(1).widget()
+            if old:
+                old.deleteLater()
+        self._scroll_down()
+
+    def _scroll_down(self) -> None:
         QTimer.singleShot(30, lambda: self._scroll.verticalScrollBar().setValue(self._scroll.verticalScrollBar().maximum()))
 
 
@@ -158,8 +186,10 @@ class _Dial(QWidget):
         self._on_change(value, emit=False)
 
 
+
+
 class ControlDrawer(Glass):
-    """Personality, voice and stage controls. Every change applies immediately."""
+    """Personality, voice, brain, memory and stage controls. Every change applies immediately."""
 
     personality_changed = Signal()
     voice_changed = Signal()
@@ -167,6 +197,8 @@ class ControlDrawer(Glass):
     test_voice = Signal()
     stage_action = Signal(str)     # "walk", "back", "wheel", "camera"
     open_settings = Signal()
+    forget_memory = Signal(str)
+    clear_conversation = Signal()
 
     def __init__(self, settings, parent=None) -> None:
         super().__init__(parent)
@@ -183,10 +215,11 @@ class ControlDrawer(Glass):
         scroll.setWidget(body)
         outer.addWidget(scroll)
 
+        # ---- personality ----
         col.addWidget(self._heading("PERSONALITY"))
         self.dials: dict[str, _Dial] = {}
         tips = {
-            "humor": "How often TARS jokes. 75% is the factory setting.",
+            "humor": "Share of replies with a dry joke. 75% is the factory setting.",
             "sarcasm": "Dry sarcasm. Kept good-natured.",
             "honesty": "How blunt the answers are. Never permission to make things up.",
             "professionalism": "Reins in jokes and sarcasm; keeps it mission-focused.",
@@ -196,32 +229,61 @@ class ControlDrawer(Glass):
             dial.changed.connect(lambda v, t=trait: self._set(t, v, self.personality_changed))
             self.dials[trait] = dial
             col.addWidget(dial)
-        row = QHBoxLayout()
-        lbl = QLabel("RESPONSES")
-        lbl.setProperty("role", "caps")
-        self.length = QComboBox()
-        for value in ("brief", "balanced", "detailed"):
-            self.length.addItem(value.capitalize(), value)
-        self.length.setCurrentIndex(max(0, self.length.findData(settings.get("response_length", "brief"))))
-        self.length.currentIndexChanged.connect(
-            lambda _i: self._set("response_length", self.length.currentData(), self.personality_changed))
-        row.addWidget(lbl)
-        row.addStretch()
-        row.addWidget(self.length)
-        col.addLayout(row)
+        self.length = self._combo(col, "DETAIL", "response_length",
+                                  (("Short", "brief"), ("Balanced", "balanced"), ("Detailed", "detailed")),
+                                  self.personality_changed)
+        self.formality = self._combo(col, "FORMALITY", "formality",
+                                     (("Casual", "casual"), ("Balanced", "balanced"), ("Professional", "professional")),
+                                     self.personality_changed)
 
+        # ---- voice ----
         col.addWidget(self._heading("VOICE"))
-        self.pitch = _Dial("pitch", int(settings.get("voice_pitch", -4)), "Lower is deeper.", -10, 10, "")
-        self.character = _Dial("mechanical", int(settings.get("voice_character", 45)),
+        self.engine = self._combo(col, "ENGINE", "tts_engine",
+                                  (("Neural (Kokoro)", "kokoro"), ("Windows voices", "sapi")), self.voice_changed)
+        self.pitch = _Dial("pitch", int(settings.get("voice_pitch", -2)), "Lower is deeper.", -10, 10, "")
+        self.character = _Dial("mechanical", int(settings.get("voice_character", 35)),
                                "How much robotic processing is applied to the voice.")
         self.rate = _Dial("pace", int(settings.get("tts_rate", -1)), "Speaking rate.", -10, 10, "")
         for key, dial in (("voice_pitch", self.pitch), ("voice_character", self.character), ("tts_rate", self.rate)):
             dial.changed.connect(lambda v, k=key: self._set(k, v, self.voice_changed))
             col.addWidget(dial)
+        for key, text, tip in (("barge_in", "Interrupt by saying “AURA”",
+                                "While AURA talks, the wake word stops it and listens. Best with headphones."),
+                               ("continuous_conversation", "Continuous conversation",
+                                "Keep listening after every reply until you go quiet.")):
+            box = QCheckBox(text)
+            box.setToolTip(tip)
+            box.setChecked(bool(settings.get(key, key == "barge_in")))
+            box.toggled.connect(lambda v, k=key: self._set(k, v, self.voice_changed))
+            col.addWidget(box)
+            if key == "continuous_conversation":
+                self.continuous = box
         test = QPushButton("Test voice")
         test.clicked.connect(self.test_voice.emit)
         col.addWidget(test)
 
+        # ---- brain ----
+        col.addWidget(self._heading("BRAIN"))
+        self.brain_status = QLabel("—")
+        self.brain_status.setWordWrap(True)
+        self.brain_status.setStyleSheet(f"color: {style.DIM}; font-family: {style.MONO}; font-size: 8pt;")
+        col.addWidget(self.brain_status)
+        clear = QPushButton("Clear conversation")
+        clear.setToolTip("Forget this conversation's history (saved memories stay).")
+        clear.clicked.connect(self.clear_conversation.emit)
+        col.addWidget(clear)
+
+        # ---- memory ----
+        col.addWidget(self._heading("MEMORY"))
+        mem_on = QCheckBox("Remember things about me")
+        mem_on.setChecked(bool(settings.get("memory_enabled", True)))
+        mem_on.toggled.connect(lambda v: self._set("memory_enabled", v, self.personality_changed))
+        col.addWidget(mem_on)
+        self._memory_box = QVBoxLayout()
+        self._memory_box.setSpacing(4)
+        col.addLayout(self._memory_box)
+
+        # ---- stage ----
         col.addWidget(self._heading("STAGE"))
         for key, text in (("stage_auto_orbit", "Cinematic camera drift"), ("stage_reflections", "Floor reflections"),
                           ("stage_floor_grid", "Deck plating")):
@@ -248,14 +310,71 @@ class ControlDrawer(Glass):
         label.setStyleSheet(f"color: {style.ACCENT}; font-family: {style.MONO}; font-size: 8pt; letter-spacing: 3px;")
         return label
 
+    def _combo(self, col, caption: str, key: str, options, signal) -> QComboBox:
+        row = QHBoxLayout()
+        lbl = QLabel(caption)
+        lbl.setProperty("role", "caps")
+        combo = QComboBox()
+        for text, value in options:
+            combo.addItem(text, value)
+        combo.setCurrentIndex(max(0, combo.findData(self.settings.get(key, options[0][1]))))
+        combo.currentIndexChanged.connect(lambda _i: self._set(key, combo.currentData(), signal))
+        row.addWidget(lbl)
+        row.addStretch()
+        row.addWidget(combo)
+        col.addLayout(row)
+        return combo
+
     def _set(self, key: str, value, signal) -> None:
         self.settings.set(key, value)
         signal.emit()
 
     def refresh(self) -> None:
-        """Pick up changes made by voice ("set humor to 40")."""
+        """Pick up changes made by voice ("set humor to 40", "be more formal")."""
         for trait, dial in self.dials.items():
             dial.set_value(int(self.settings.get(trait, 50)))
-        self.length.blockSignals(True)
-        self.length.setCurrentIndex(max(0, self.length.findData(self.settings.get("response_length", "brief"))))
-        self.length.blockSignals(False)
+        for combo, key in ((self.length, "response_length"), (self.formality, "formality")):
+            combo.blockSignals(True)
+            combo.setCurrentIndex(max(0, combo.findData(self.settings.get(key))))
+            combo.blockSignals(False)
+        self.continuous.blockSignals(True)
+        self.continuous.setChecked(bool(self.settings.get("continuous_conversation", False)))
+        self.continuous.blockSignals(False)
+
+    def set_brain_status(self, rows: list[dict]) -> None:
+        lines = []
+        for r in rows:
+            mark = "●" if r["configured"] and not r["error"] and not r["cooling"] else "○"
+            line = f"{mark} {r['label']}: {r['model']}"
+            if r["error"]:
+                line += f" — {r['error']}"
+            lines.append(line)
+        self.brain_status.setText("\n".join(lines) or "No providers configured.")
+
+    def set_memories(self, items: dict[str, str]) -> None:
+        while self._memory_box.count():
+            w = self._memory_box.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        if not items:
+            empty = QLabel("Nothing saved yet. Tell AURA something worth remembering.")
+            empty.setWordWrap(True)
+            empty.setProperty("role", "dim")
+            self._memory_box.addWidget(empty)
+            return
+        for key, value in items.items():
+            row = QWidget()
+            line = QHBoxLayout(row)
+            line.setContentsMargins(0, 0, 0, 0)
+            text = QLabel(value)
+            text.setWordWrap(True)
+            text.setToolTip(key)
+            text.setStyleSheet("font-size: 8.5pt;")
+            forget = QPushButton("✕")
+            forget.setProperty("role", "icon")
+            forget.setFixedWidth(28)
+            forget.setToolTip(f"Forget '{key}'")
+            forget.clicked.connect(lambda _c=False, k=key: self.forget_memory.emit(k))
+            line.addWidget(text, 1)
+            line.addWidget(forget)
+            self._memory_box.addWidget(row)

@@ -34,10 +34,11 @@ class AssistantTests(IsolatedAuraTestCase):
         self.assertEqual(result.state, AssistantState.ERROR)
         self.assertIn("won't perform", result.response)
 
-    def test_conversation_greeting_is_answered(self):
+    def test_conversation_is_not_the_command_systems_job(self):
+        # Chat goes to the brain (aura.brain); the command system says it isn't a command.
         result = Assistant(dry_run=True).handle("Hi, how are you?")
-        self.assertTrue(result.success)
-        self.assertTrue(result.response)
+        self.assertFalse(result.success)
+        self.assertIn("recognise", result.response)
 
     def test_dry_run_searches_the_web(self):
         result = Assistant(dry_run=True).handle("search Google for Python tutorials")

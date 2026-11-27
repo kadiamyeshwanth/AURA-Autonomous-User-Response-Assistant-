@@ -17,16 +17,30 @@ _DEFAULTS: dict[str, Any] = {
     "stt_engine": "auto",        # auto | whisper | vosk | google
     "whisper_model": "base.en",
     "microphone_index": None,
-    "tts_voice": "default",      # substring of a Windows voice name; "default" prefers a male voice (David/Mark)
-    "tts_rate": -1,              # SAPI rate, -10 (slow) .. 10 (fast); TARS speaks at a measured pace
-    "voice_pitch": -4,           # SAPI pitch shift, -10 (deep) .. 10
-    "voice_character": 45,       # 0 = plain voice, 100 = strongly mechanical (TARS-style processing)
+    # Brain: providers are tried in order; keys come from environment variables only
+    "llm_providers": ["groq", "ollama"],   # any of groq, ollama, openai, gemini, custom
+    "groq_model": "openai/gpt-oss-120b",
+    "local_chat_model": "qwen2.5:7b",      # Ollama model for conversation (pulled with: ollama pull qwen2.5:7b)
+    "gemini_model": "gemini-flash-latest",
+    "custom_base_url": "",                 # any OpenAI-compatible endpoint (key in AURA_LLM_API_KEY)
+    "custom_llm_model": "",
+    "memory_enabled": True,                # long-term memory + saved conversation
+    # Voice
+    "tts_engine": "kokoro",      # kokoro (neural, local) | sapi (Windows voices)
+    "kokoro_voice": "am_onyx:0.6,bm_lewis:0.4",  # a fixed blend = AURA's own consistent voice
+    "tts_voice": "default",      # SAPI fallback: substring of a Windows voice name
+    "tts_rate": -1,              # pace, -10 (slow) .. 10 (fast)
+    "voice_pitch": -2,           # pitch shift, -10 (deep) .. 10
+    "voice_character": 35,       # 0 = plain voice, 100 = strongly mechanical (TARS-style processing)
+    "continuous_conversation": False,      # keep listening after every reply until you go quiet
+    "barge_in": True,            # saying the wake word while AURA talks interrupts it
     # Personality dials (also settable by voice: "set humor to 60 percent")
     "humor": 75,
     "sarcasm": 40,
     "honesty": 90,
     "professionalism": 60,
-    "response_length": "brief",  # brief | balanced | detailed
+    "response_length": "balanced",  # brief | balanced | detailed
+    "formality": "balanced",     # casual | balanced | professional
     # Window and 3D stage
     "window_visible": True,
     "window_geometry": None,     # [x, y, width, height]

@@ -21,10 +21,7 @@ from aura.actions.weather import WeatherAction
 from aura.actions.results import ExecutionResult
 from aura.actions.system import SystemAction
 from aura.actions.window_manager import WindowManager
-from aura.conversation.ai_responder import AIConversation
-from aura.conversation.local_responder import LocalAIConversation
 from aura.conversation.ollama import OllamaClient
-from aura.conversation.responder import ConversationResponder
 from aura.personality import handle_setting_command
 from aura.core.command_planner import CommandPlanner
 from aura.core.audit import CommandAudit
@@ -97,9 +94,6 @@ class Assistant:
         self._knowledge = KnowledgeAction(self._notes_roots, self._ollama)
 
         # Conversation backends
-        self._conversation = ConversationResponder()
-        self._local_conversation = LocalAIConversation(self._ollama)
-        self._ai_conversation = AIConversation()
 
         # Pending confirmation state. A "guess" is an LLM-derived intent that
         # must be read back to the user before it goes through the normal
@@ -117,8 +111,14 @@ class Assistant:
     # Public entry point                                                   #
     # ------------------------------------------------------------------ #
 
-    def handle(self, text: str) -> ActionResult:
-        """Process a user utterance and return an ActionResult."""
+    def handle(self, text: str, *, use_llm: bool = True) -> ActionResult:
+        """Process a command and return an ActionResult.
+
+        Conversation is the brain's job (``aura.brain``); this is the command
+        system. ``use_llm=False`` (how the brain's ``computer`` tool calls it)
+        skips the local-model intent guesser and planner, so a tool call never
+        triggers a second, nested model call.
+        """
         text = text.strip()
         if not text:
             return ActionResult(True, "I didn't catch anything.", AssistantState.IDLE)
@@ -149,7 +149,8 @@ class Assistant:
         # --- Regex found nothing: give the local model one chance, but only for
         # text that reads like a request. Plain chat goes straight to conversation.
         if (
-            not workflow
+            use_llm
+            and not workflow
             and intents[0].name == "UNKNOWN"
             and self._pending_intent is None
             and self._settings.get("llm_intent_enabled", True)
@@ -350,11 +351,10 @@ class Assistant:
     def _execute_intent(self, intent: Intent) -> ActionResult:
         logger.debug("Executing intent: %s", intent)
 
-        # --- UNKNOWN → conversation ---
+        # --- UNKNOWN: not a command. Conversation belongs to the brain. ---
         if intent.name == "UNKNOWN":
-            return self._respond_conversation(
-                self.short_term.get_recent_user_text() or ""
-            )
+            self.state.set(AssistantState.IDLE)
+            return ActionResult(False, "I don't recognise that as a command.", AssistantState.IDLE)
         if intent.name == "UNSUPPORTED_DANGEROUS":
             self.state.set(AssistantState.ERROR)
             return ActionResult(
@@ -829,23 +829,3 @@ class Assistant:
         hits = self.long_term.search(base)
         return next(iter(hits.values()), None) if len(hits) == 1 else None
 
-    # ------------------------------------------------------------------ #
-    # Conversation fallback                                                #
-    # ------------------------------------------------------------------ #
-
-    def _respond_conversation(self, text: str) -> ActionResult:
-        """Route to conversation backends in priority order.
-
-        The backends receive the shared short-term history, which includes
-        what the command system did ("Opening Chrome."), so they never have
-        to invent it. The current utterance is the last entry; it is passed
-        separately.
-        """
-        history = self.short_term.get_context()[:-1]
-        response = (
-            self._local_conversation.respond(text, history)
-            or self._ai_conversation.respond(text, history)
-            or self._conversation.respond(text)
-        )
-        self.state.set(AssistantState.SUCCESS)
-        return ActionResult(True, response, AssistantState.SUCCESS)

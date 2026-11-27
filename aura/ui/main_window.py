@@ -25,7 +25,9 @@ from aura.core.models import AssistantState
 from aura.personality import PersonalityProfile
 from aura.ui import style
 from aura.ui.widgets import ControlDrawer, Glass, Transcript, VoiceMeter
+from aura.brain.brain import Delta, ToolActivity, TurnResult
 from aura.voice.listener import VoiceListener
+from aura.voice.speech_text import SentenceChunker
 from aura.voice.speech_to_text import Transcription
 
 logger = logging.getLogger(__name__)
@@ -46,7 +48,8 @@ _STAGE_REPLIES = {
 
 class MainWindow(QWidget):
     state_changed = Signal(object)
-    response_ready = Signal(str, bool, bool)   # text, came by voice, needs a yes/no
+    brain_event = Signal(object, int)          # a brain event and the turn it belongs to
+    barge_in = Signal()
     status_ready = Signal(str)
     voice_command_ready = Signal(object)
     mouth_level = Signal(float)
@@ -54,14 +57,22 @@ class MainWindow(QWidget):
     notified = Signal(str)
     open_settings = Signal()
 
-    def __init__(self, assistant: Assistant, listener: VoiceListener, parent=None) -> None:
+    def __init__(self, assistant: Assistant, listener: VoiceListener, brain=None, parent=None) -> None:
         super().__init__(parent)
         self.assistant = assistant
         self.listener = listener
+        self.brain = brain
         self.settings = get_settings()
         self._speaker = None
         self._state = "idle"
-        self._command_lock = threading.Lock()   # one command through the assistant at a time
+        # The current turn: a newer turn (or an interrupt) makes older events obsolete.
+        self._turn_id = 0
+        self._speech = None
+        self._chunker: SentenceChunker | None = None
+        self._reply_label = None
+        self._reply_text = ""
+        self._turn_voice = False
+        self._turn_confirm = False
 
         self.setWindowTitle("AURA")
         if asset_path("aura.ico").exists():
@@ -77,7 +88,8 @@ class MainWindow(QWidget):
 
         self.assistant.state.subscribe(lambda state: self.state_changed.emit(state))
         self.state_changed.connect(self._on_state_changed)
-        self.response_ready.connect(self._on_response)
+        self.brain_event.connect(self._on_brain_event)
+        self.barge_in.connect(self._on_barge_in)
         self.status_ready.connect(self._show_status)
         self.voice_command_ready.connect(self._on_voice_command)
         self.mouth_level.connect(self._on_mouth_level)
@@ -87,12 +99,19 @@ class MainWindow(QWidget):
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self.interrupt)
         QShortcut(QKeySequence("Ctrl+Space"), self, activated=self._on_talk_clicked)
         QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: self.input.setFocus())
+        QShortcut(QKeySequence("Ctrl+M"), self, activated=self.btn_mic.toggle)
+        QShortcut(QKeySequence("Ctrl+P"), self, activated=self._toggle_pause)
+        QShortcut(QKeySequence("Ctrl+R"), self, activated=self.repeat_last)
 
         self._sys_timer = QTimer(self)
         self._sys_timer.timeout.connect(self._update_system_readout)
         self._sys_timer.start(2000)
         self._update_system_readout()
         self._update_readout()
+        self._refresh_brain_panel()
+        self._brain_timer = QTimer(self)
+        self._brain_timer.timeout.connect(self._refresh_brain_panel)
+        self._brain_timer.start(15000)
 
     # ------------------------------------------------------------------ #
     # Construction                                                         #
@@ -177,6 +196,9 @@ class MainWindow(QWidget):
         self.drawer.test_voice.connect(lambda: self.speak(self._voice_test_line()))
         self.drawer.stage_action.connect(self._stage_action)
         self.drawer.open_settings.connect(self.open_settings.emit)
+        self.drawer.forget_memory.connect(self._forget_memory)
+        self.drawer.clear_conversation.connect(self._clear_conversation)
+        self.drawer.voice_changed.connect(lambda: self.btn_loop.setChecked(bool(self.settings.get("continuous_conversation"))))
 
         # ---- command bar ----
         self.command = Glass(self, radius=10)
@@ -189,7 +211,7 @@ class MainWindow(QWidget):
         self.meter = VoiceMeter()
         row = QHBoxLayout()
         self.input = QLineEdit()
-        self.input.setPlaceholderText("Talk to TARS, or type a command…   (Esc interrupts)")
+        self.input.setPlaceholderText("Ask anything, or give a command…   (Esc interrupts)")
         self.input.setFont(QFont("Segoe UI", 10))
         self.input.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 4px 2px; }")
         self.input.returnPressed.connect(self._on_text_entered)
@@ -200,6 +222,19 @@ class MainWindow(QWidget):
         self.btn_talk.setFixedWidth(70)
         self.btn_talk.clicked.connect(self._on_talk_clicked)
         row.addWidget(self.input, 1)
+        self.btn_mic = self._icon_button("MIC", "Mute / unmute the microphone (Ctrl+M)")
+        self.btn_mic.setCheckable(True)
+        self.btn_mic.toggled.connect(self._set_mic_muted)
+        self.btn_pause = self._icon_button("PAUSE", "Pause / resume speech (Ctrl+P)")
+        self.btn_pause.clicked.connect(self._toggle_pause)
+        self.btn_repeat = self._icon_button("REPEAT", "Say the last reply again (Ctrl+R)")
+        self.btn_repeat.clicked.connect(self.repeat_last)
+        self.btn_loop = self._icon_button("LOOP", "Continuous conversation: keep listening after every reply")
+        self.btn_loop.setCheckable(True)
+        self.btn_loop.setChecked(bool(self.settings.get("continuous_conversation", False)))
+        self.btn_loop.toggled.connect(lambda on: (self.settings.set("continuous_conversation", on), self.drawer.refresh()))
+        for button in (self.btn_mic, self.btn_pause, self.btn_repeat, self.btn_loop):
+            row.addWidget(button)
         row.addWidget(self.btn_talk)
         col.addWidget(self.lbl_status)
         col.addWidget(self.meter)
@@ -284,10 +319,29 @@ class MainWindow(QWidget):
 
     def apply_voice_settings(self) -> None:
         if self._speaker is not None:
-            self._speaker.configure(voice=self.settings.get("tts_voice", "default"),
-                                    rate=int(self.settings.get("tts_rate", -1) or 0),
-                                    pitch=int(self.settings.get("voice_pitch", -4) or 0),
-                                    character=float(self.settings.get("voice_character", 45) or 0))
+            from aura.voice.text_to_speech import build_synthesizer
+
+            self._speaker.configure(synthesizer=build_synthesizer(self.settings),
+                                    character=float(self.settings.get("voice_character", 35) or 0))
+
+    def _refresh_brain_panel(self) -> None:
+        if self.brain is None:
+            return
+        self.drawer.set_brain_status(self.brain.status())
+        self.drawer.set_memories(self.brain.memory.items() if self.brain.memory.enabled else {})
+
+    def _forget_memory(self, key: str) -> None:
+        if self.brain is not None:
+            self.brain.memory.long_term.forget(key)
+            self._refresh_brain_panel()
+            self._show_status("Forgotten")
+
+    def _clear_conversation(self) -> None:
+        self.interrupt()
+        if self.brain is not None:
+            self.brain.clear_conversation()
+        self.transcript.clear()
+        self._show_status("Conversation cleared")
 
     def _update_readout(self) -> None:
         self.stage.set_readout(PersonalityProfile.from_settings(self.settings).readout())
@@ -320,13 +374,24 @@ class MainWindow(QWidget):
         self.apply_voice_settings()
 
     def speak(self, text: str, after=None) -> None:
-        """Say *text* with the right state, from the UI thread."""
+        """Say a complete line (greeting, notification) with the right state, from the UI thread."""
         self.transcript.add("aura", text)
         self.stage.set_caption(text)
         if self._speaker is None:
             return
         self.assistant.state.set(AssistantState.SPEAKING)
         self._speaker.speak_async(text, after or (lambda: self.assistant.state.set(AssistantState.IDLE)))
+
+    def repeat_last(self) -> None:
+        text = (self.brain.last_reply if self.brain else "") or ""
+        if not text:
+            self._show_status("Nothing to repeat yet")
+            return
+        self.interrupt()
+        self.stage.set_caption(text)
+        if self._speaker is not None:
+            self.assistant.state.set(AssistantState.SPEAKING)
+            self._speaker.speak_async(text, lambda: self.assistant.state.set(AssistantState.IDLE))
 
     def notify(self, text: str) -> None:
         """Thread-safe: a timer/reminder/briefing line; TARS snaps to attention."""
@@ -345,10 +410,39 @@ class MainWindow(QWidget):
         self.voice_command_ready.emit(transcription)
 
     def interrupt(self) -> None:
-        """Stop talking now (Esc / click while speaking)."""
-        if self._speaker is not None and self._speaker.speaking:
+        """Stop now: cancel the turn being generated and cut the voice (Esc / click / barge-in)."""
+        busy = self._speech is not None or (self._speaker is not None and self._speaker.speaking)
+        self._turn_id += 1                      # anything still streaming for the old turn is ignored
+        if self.brain is not None:
+            self.brain.cancel()
+        self._speech = None
+        if self._speaker is not None:
             self._speaker.stop()
+        self.btn_pause.setText("PAUSE")
+        if busy:
             self._show_status("Interrupted")
+            self.assistant.state.set(AssistantState.IDLE)
+
+    def _toggle_pause(self) -> None:
+        if self._speaker is None:
+            return
+        if self._speaker.paused:
+            self._speaker.resume()
+            self.btn_pause.setText("PAUSE")
+            self._show_status("Resumed")
+        elif self._speaker.speaking:
+            self._speaker.pause()
+            self.btn_pause.setText("RESUME")
+            self._show_status("Paused")
+
+    def _set_mic_muted(self, muted: bool) -> None:
+        self.listener.set_user_muted(muted)
+        self.btn_mic.setText("MIC OFF" if muted else "MIC")
+        self._show_status("Microphone muted" if muted else "Microphone on")
+
+    def _on_barge_in(self) -> None:
+        self.interrupt()
+        self._show_status("Listening…")
 
     # ------------------------------------------------------------------ #
     # Events                                                               #
@@ -391,17 +485,17 @@ class MainWindow(QWidget):
         self.speak(text)
 
     def _on_stage_clicked(self) -> None:
-        if self._speaker is not None and self._speaker.speaking:
-            self.interrupt()
-        else:
-            self._on_talk_clicked()
+        self._on_talk_clicked()
 
     def _on_talk_clicked(self) -> None:
-        if self._speaker is not None and self._speaker.speaking:
-            self.interrupt()
+        """Talk now. If AURA is speaking or thinking, that is cut off first."""
+        if self.listener.user_muted:
+            self._show_status("Microphone is muted (Ctrl+M)")
             return
-        if self.assistant.state.current not in {AssistantState.IDLE, AssistantState.SUCCESS, AssistantState.ERROR}:
+        if self._state == "listening":
+            self.listener.cancel_capture()
             return
+        self.interrupt()
         if self.listener.capture_once():
             self._show_status("Listening…")
 
@@ -416,48 +510,130 @@ class MainWindow(QWidget):
     def _on_voice_command(self, transcription: Transcription) -> None:
         text = (transcription.text or "").strip()
         if transcription.error or not text:
+            # A recognition problem is reported as one, never sent on as an empty message.
+            self._show_status(transcription.error or "I didn't catch that")
             self.speak(transcription.error or "I didn't catch that.")
             return
         self._handle(text, voice=True)
 
+    _VOICE_CONTROL = (
+        (re.compile(r"^(?:stop|stop talking|be quiet|quiet|shut up|cancel|never ?mind)[.!]?$", re.I), "stop"),
+        (re.compile(r"^(?:repeat(?: that)?|say (?:that|it) again|what did you say)\??[.!]?$", re.I), "repeat"),
+        (re.compile(r"^(?:pause)[.!]?$", re.I), "pause"),
+        (re.compile(r"^(?:resume|continue|go on|carry on)[.!]?$", re.I), "resume"),
+        (re.compile(r"^(?:mute(?: the)? (?:mic|microphone)|stop listening)[.!]?$", re.I), "mute"),
+    )
+
     def _handle(self, text: str, *, voice: bool) -> None:
+        control = next((name for pattern, name in self._VOICE_CONTROL if pattern.match(text.strip())), None)
+        if control == "stop":
+            self.interrupt()
+            self.assistant.state.set(AssistantState.IDLE)
+            return
+        if control == "repeat":
+            self.repeat_last()
+            return
+        if control in ("pause", "resume") and self._speaker is not None and self._speaker.speaking:
+            self._toggle_pause()
+            return
+        if control == "mute":
+            self.btn_mic.setChecked(True)
+            return
+
         self.transcript.add("user", text)
         action = next((name for pattern, name in _STAGE_COMMANDS if pattern.search(text)), None)
         if action is not None:
             self._stage_action(action)
-            self._reply(random.choice(_STAGE_REPLIES[action]), voice=voice)
+            self.speak(random.choice(_STAGE_REPLIES[action]), self._after_reply(self._turn_id, voice))
             return
-        threading.Thread(target=self._run_command, args=(text, voice), daemon=True).start()
+        if self.brain is None:
+            self.speak("My brain isn't connected.")
+            return
 
-    def _run_command(self, text: str, voice: bool) -> None:
-        with self._command_lock:
-            result = self.assistant.handle(text)
-        self.response_ready.emit(result.response, voice, bool(result.requires_confirmation))
+        self._turn_id += 1
+        turn = self._turn_id
+        self._turn_voice = voice
+        self._turn_confirm = False
+        self._reply_label = None
+        self._reply_text = ""
+        self._chunker = SentenceChunker()
+        self._speech = self._speaker.stream(self._after_reply(turn, voice)) if self._speaker else None
+        self.assistant.state.set(AssistantState.THINKING)
+        threading.Thread(target=self._run_turn, args=(text, turn), name="brain-turn", daemon=True).start()
 
-    def _on_response(self, text: str, voice: bool, confirm: bool) -> None:
-        self.drawer.refresh()
-        self._update_readout()
-        self._reply(text, voice=voice, confirm=confirm)
+    def _run_turn(self, text: str, turn: int) -> None:
+        try:
+            self.brain.respond(text, lambda event: self.brain_event.emit(event, turn))
+        except Exception as exc:  # the brain must never take the UI down
+            logger.exception("Brain turn failed")
+            self.brain_event.emit(TurnResult(f"Something broke inside me ({type(exc).__name__}). Details are in the log.",
+                                             False, "error"), turn)
 
-    def _reply(self, text: str, *, voice: bool, confirm: bool = False) -> None:
-        seconds = float(self.settings.get("follow_up_seconds", 5) or 0)
-        if confirm:
-            seconds = max(seconds, 8.0)  # a yes/no deserves a moment's thought
+    def _on_brain_event(self, event, turn: int) -> None:
+        if turn != self._turn_id:
+            return                                  # an interrupted turn: drop it
+        if isinstance(event, Delta):
+            if self._reply_label is None:
+                self._reply_label = self.transcript.add("aura", "")
+            self._reply_text += event.text
+            self.transcript.update_text(self._reply_label, self._reply_text)
+            for sentence in self._chunker.feed(event.text):
+                self._say_piece(sentence)
+        elif isinstance(event, ToolActivity):
+            if event.phase == "start":
+                self._show_status(f"{event.name.replace('_', ' ')}…")
+            else:
+                self.transcript.note(f"{'✓' if event.ok else '✕'} {event.name}: {event.summary}")
+        elif isinstance(event, TurnResult):
+            if self._reply_label is None and event.text:
+                # Instant replies (dials, confirmations) arrive whole.
+                self._reply_label = self.transcript.add("aura", event.text)
+                self._reply_text = event.text
+                for sentence in self._chunker.feed(event.text):
+                    self._say_piece(sentence)
+            for sentence in self._chunker.flush():
+                self._say_piece(sentence)
+            self._turn_confirm = event.needs_confirmation
+            self.stage.set_caption(event.text)
+            self.drawer.refresh()
+            self._update_readout()
+            self._refresh_brain_panel()
+            if event.first_token_s is not None:
+                logger.info("Turn: first text %.2fs, complete %.2fs via %s", event.first_token_s, event.total_s,
+                            event.provider or event.source)
+            speech, self._speech = self._speech, None
+            if speech is not None:
+                speech.close()                      # its on_finished runs after the last sentence plays
+            else:
+                self._after_reply(turn, self._turn_voice)()
+            if not event.ok and event.source in ("offline", "error"):
+                self.assistant.state.set(AssistantState.ERROR)
 
-        def after_reply() -> None:
-            # Spoken command → keep listening briefly so the follow-up (or "yes")
-            # doesn't need the wake word again.
-            if voice and seconds > 0:
+    def _say_piece(self, sentence: str) -> None:
+        if self._speech is None:
+            return
+        if self._state != "speaking":
+            self.assistant.state.set(AssistantState.SPEAKING)
+        self._speech.feed(sentence)
+        self.stage.set_caption(sentence)
+
+    def _after_reply(self, turn: int, voice: bool):
+        def done() -> None:
+            # Runs on the speech thread once the reply has been fully spoken.
+            if turn != self._turn_id:
+                return
+            continuous = bool(self.settings.get("continuous_conversation", False))
+            seconds = float(self.settings.get("follow_up_seconds", 5) or 0)
+            if self._turn_confirm:
+                seconds = max(seconds, 8.0)       # a yes/no deserves a moment's thought
+            if continuous:
+                seconds = max(seconds, 8.0)
+            if (voice or continuous) and seconds > 0 and not self.listener.user_muted:
+                # Keep listening so the follow-up (or "yes") doesn't need the wake word.
                 self.listener.follow_up(seconds)
             else:
                 self.assistant.state.set(AssistantState.IDLE)
-
-        if self._speaker is None:
-            self.transcript.add("aura", text)
-            self.stage.set_caption(text)
-            self.assistant.state.set(AssistantState.IDLE)
-            return
-        self.speak(text, after_reply)
+        return done
 
     def _stage_action(self, action: str) -> None:
         animator = self.stage.animator

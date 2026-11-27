@@ -49,6 +49,7 @@ class VoiceListener:
         on_idle: Callable[[], None] | None = None,
         speak: Speak | None = None,
         on_level: Callable[[float], None] | None = None,
+        on_barge_in: Callable[[], None] | None = None,
     ) -> None:
         self.audio = audio
         self.transcriber = transcriber
@@ -61,6 +62,9 @@ class VoiceListener:
         self.on_idle = on_idle or (lambda: None)
         self.speak = speak
         self.on_level = on_level or (lambda _level: None)  # 0..1 mic loudness while capturing (UI meter)
+        self.on_barge_in = on_barge_in   # wake word heard while AURA talks: stop talking, listen
+        self._user_muted = False
+        self._cancel_capture = threading.Event()
         self.settings = get_settings()
 
         self._running = False
@@ -93,7 +97,7 @@ class VoiceListener:
 
     def capture_once(self) -> bool:
         """Push-to-talk: capture the next utterance without a wake word."""
-        if self._capturing:
+        if self._capturing or self._user_muted:
             return False
         self._capture_requested.set()
         return True
@@ -110,6 +114,23 @@ class VoiceListener:
             self._follow_up_seconds = float(seconds)
         if self._follow_up_seconds > 0 and not self._capturing:
             self._follow_up_requested.set()
+
+    def cancel_capture(self) -> None:
+        """Stop listening now (the user pressed stop); nothing is transcribed."""
+        self._capture_requested.clear()
+        self._follow_up_requested.clear()
+        if self._capturing:
+            self._cancel_capture.set()
+
+    def set_user_muted(self, muted: bool) -> None:
+        """The user's microphone mute: no wake word, no capture, until unmuted."""
+        self._user_muted = bool(muted)
+        if muted:
+            self.cancel_capture()
+
+    @property
+    def user_muted(self) -> bool:
+        return self._user_muted
 
     def restart_audio(self) -> None:
         """Reopen the microphone (after the user picks a different device)."""
@@ -197,7 +218,23 @@ class VoiceListener:
             self._capture_and_dispatch(acknowledge=False, follow_up=True)
             return
 
-        if self.muted or not self.wake_word_active:
+        if self._user_muted or not self.wake_word_active:
+            return
+        if self.muted:
+            # AURA is talking. With barge-in on, only the wake word gets through:
+            # it cuts the speech and starts a capture.
+            if not (self.on_barge_in and self.settings.get("barge_in", True)):
+                return
+            try:
+                heard = self.wake.feed(frame)  # type: ignore[union-attr]
+            except Exception:
+                heard = False
+            if heard:
+                logger.info("Barge-in: wake word heard while speaking")
+                self.on_barge_in()
+                with self._mute_lock:
+                    self._muted = 0
+                self._capture_and_dispatch(acknowledge=False)
             return
         try:
             heard = self.wake.feed(frame)  # type: ignore[union-attr]
@@ -236,7 +273,11 @@ class VoiceListener:
             endpointer = Endpointer(noise_floor=self._ambient, start_timeout_ms=start_timeout)
             state = "waiting"
             deadline = time.monotonic() + 20.0  # frames stopped arriving? never hang here
+            self._cancel_capture.clear()
             while self._running and state in {"waiting", "speaking"}:
+                if self._cancel_capture.is_set():
+                    state = "cancelled"
+                    break
                 frame = self.audio.read(timeout=1.0)
                 if frame is None:
                     if time.monotonic() > deadline:
@@ -251,7 +292,9 @@ class VoiceListener:
                 endpointer.threshold, endpointer.noise_floor,
             )
             if state != "done":
-                if not follow_up:  # after an answer, silence is the normal case
+                if state == "cancelled":
+                    self.on_status("Stopped listening.")
+                elif not follow_up:  # after an answer, silence is the normal case
                     self.on_status("I didn't catch that. Try again.")
                 self.on_idle()
                 return

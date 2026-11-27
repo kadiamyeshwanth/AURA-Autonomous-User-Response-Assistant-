@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- **A real brain.** Diagnosis: no language model had ever answered — the
+  OpenAI key had no credit (`credit_balance_exhausted`), Ollama wasn't
+  installed, and every conversational message fell through to canned
+  template lines. New `aura/brain/`: streaming LLM conversation with tool
+  calling over a provider layer (Groq primary, local Ollama `qwen2.5:7b`
+  fallback; OpenAI, Gemini or any OpenAI-compatible endpoint by config),
+  classified errors with cooldowns and automatic fallback, and an honest
+  "offline" reply instead of fake answers. Tools: PC actions through the
+  command system (same safety policy), files (find/list/read incl. PDF and
+  DOCX, write with confirmation for overwrites), PowerShell with an
+  allowlist / confirm / refuse policy, system status, web search and page
+  reading with sources, memory. Clear commands skip the model (0.05 s).
+- Personality engine: TARS style guide, formality dial, and a per-reply
+  directive sampled from the humor/sarcasm dials so the percentages are
+  real rates; a response layer drops chatbot filler and converts LaTeX;
+  honesty guards correct action or lookup claims that no tool backed.
+- Memory: relevant-memory retrieval, secrets refused, rolling summary,
+  conversation persisted across restarts, view/delete/disable in Controls.
+- Voice: Kokoro neural TTS (local, fixed original voice blend), spoken
+  sentence by sentence while the reply streams (first audio ~1.4–2 s after
+  the reply starts, no gaps after the first sentence), markdown/code/URLs
+  kept off the audio; pause, resume, repeat, mute, stop listening,
+  continuous conversation, and barge-in by saying "AURA". Whisper gets a
+  technical-vocabulary prompt (fixed "PostgreSQL", "AURA" in tests) and a
+  noise-hallucination filter.
+- One brain for the window, voice, `--text` and the HTTP API; new
+  `python main.py --brain` (live, timed provider check) and
+  `scripts/eval_brain.py` (25-case live evaluation).
+- Removed the template conversation backends (`responder.py`,
+  `local_responder.py`, `ai_responder.py`) and their tests.
 - **TARS.** AURA's interface is now a real-time 3D robot modelled on TARS
   from *Interstellar*: four articulated brushed-aluminium slabs on a hip
   axle, rendered with OpenGL 3.3 (PBR metal, studio reflections, shadows,

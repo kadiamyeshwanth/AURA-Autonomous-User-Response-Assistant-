@@ -5,6 +5,43 @@ is next. The full roadmap is at the bottom.
 
 ---
 
+## 2026-11-28 — The brain: LLM, tools, memory, research, neural voice
+
+- Diagnosis first: no LLM had ever answered. OpenAI returned
+  `credit_balance_exhausted`; Ollama wasn't installed; every chat message
+  fell to canned lines in `conversation/responder.py`; the OpenAI fallback
+  silently cost up to ~25 s per message before that.
+- Built `aura/brain/` (providers, brain, tools, research, memory) and
+  rewired the window, voice, `--text` and the API to it. Installed Ollama
+  0.40.18 (winget) + `qwen2.5:7b`; `pip install kokoro-onnx ddgs`; Kokoro
+  model files from the kokoro-onnx v1.0 release into `~/.aura/models/kokoro`.
+- Measured, and what changed because of it:
+  - Ollama's default 4096-token context was nearly filled by the prompt and
+    tool schemas → native `/api/chat` with `num_ctx` 8192.
+  - Cold first answer 69 s → `warm_up()` at startup (2.4–11 s, background);
+    only when the local model is the first choice, because with it loaded
+    RAM sat at 85–96% on this 16 GB laptop and slowed everything.
+  - qwen2.5:7b invented actions ("VS Code is now open" — VS Code isn't
+    installed here), copied quoted persona examples verbatim, drifted into
+    Chinese at temperature 0.62, and skipped tools → direct-command path,
+    honesty guards, tone descriptions instead of quotable lines, local
+    temperature cap 0.45, deterministic prefetch of clear lookups.
+  - Kokoro: 4 intra-op threads fastest (10 threads 2.3× slower); int8 model
+    *slower* on this CPU (deleted); short inputs ~0.3× real time vs ~0.65×
+    for long → pieces ≤ ~110 chars; first audio 1.4–2.1 s, no gaps after the
+    first piece.
+  - Whisper base.en + vocabulary prompt: "Polsker SQL" → "PostgreSQL",
+    "Aura" → "AURA", +0.3 s per utterance; beam size 3 was worse, kept 1.
+  - ddgs single backends returned nothing for valid queries → fallback chain.
+- `scripts/eval_brain.py` on the local model alone (Groq unconfigured), one
+  clean run: 24/25 (the miss was a "feel free to ask" the filter then
+  learned). First text 3–13 s, long technical answers 15–67 s total on a
+  memory-starved 16 GB machine; direct commands 0.1–0.3 s.
+- Not verified: Groq (no key yet — `python main.py --brain` and
+  `scripts/eval_brain.py` will measure it); real microphone tests with an
+  Indian-English speaker, background noise and barge-in on speakers (all
+  STT measurements used synthetic speech).
+
 ## 2026-11-27 — TARS: 3D robot, personality dials, voice, cleanup
 
 - New `aura/tars/` package (rig, animator, shaders, GL stage, screens,

@@ -83,15 +83,31 @@ def selftest() -> int:
         version = context.format().version()
         return f"OpenGL {version[0]}.{version[1]} core (3D TARS)"
 
-    def ollama():
-        from aura.conversation.ollama import OllamaClient
-        client = OllamaClient()
-        return f"reachable ({client.model})" if client.available() else "not running (optional)"
+    def brain():
+        from aura.brain.providers import ProviderManager
+
+        manager = ProviderManager()
+        rows = []
+        for name in manager.order():
+            p = manager.provider(name)
+            state = "ready" if p.configured and p.reachable() else (
+                "no key" if not p.configured else "not running")
+            rows.append(f"{p.label} {p.model}: {state}")
+        if not any(r.endswith("ready") for r in rows):
+            raise RuntimeError("no language model available — " + "; ".join(rows) + " (see python main.py --brain)")
+        return "; ".join(rows)
+
+    def voice():
+        from aura.voice.text_to_speech import KOKORO_DIR, KokoroSynthesizer
+
+        if KokoroSynthesizer.available():
+            return "Kokoro neural voice installed"
+        return f"Kokoro files missing in {KOKORO_DIR}; Windows SAPI will be used"
 
     for name, fn in (("UI", ui), ("Microphone", audio), ("Wake word (Vosk)", vosk_check),
                      ("Speech-to-text (Whisper)", whisper_check), ("Text-to-speech (SAPI)", sapi),
                      ("Windows integration", win32), ("3D stage", stage_check),
-                     ("Local model (Ollama)", ollama)):
+                     ("Neural voice", voice), ("Brain (LLM)", brain)):
         check(name, fn)
 
     width = max(len(name) for name, _ in checks)
@@ -101,6 +117,44 @@ def selftest() -> int:
     print()
     print(f"AURA {__version__}: {'all checks passed' if not failed else 'FAILED: ' + ', '.join(failed)}")
     return 1 if failed else 0
+
+
+def brain_check() -> int:
+    """Diagnose the brain: each provider's configuration, models, and a timed live reply."""
+    import time
+
+    from aura.brain.providers import ProviderError, ProviderManager, TextDelta
+
+    manager = ProviderManager()
+    ok = False
+    for name in manager.order():
+        provider = manager.provider(name)
+        print(f"{provider.label} ({name}) — model {provider.model}")
+        if not provider.configured:
+            print(f"  not configured: {ProviderError(name, 'unconfigured').explain()}")
+            continue
+        try:
+            models = provider.list_models()
+            print(f"  reachable; {len(models)} models" + ("" if provider.model in models or not models
+                                                         else f"; WARNING: '{provider.model}' is not among them"))
+        except ProviderError as err:
+            print(f"  {err.explain()}")
+            continue
+        try:
+            started = time.perf_counter()
+            first = None
+            text = []
+            for event in provider.stream([{"role": "user", "content": "In one short sentence: what is 17 * 23?"}],
+                                         temperature=0.2, max_tokens=60):
+                if isinstance(event, TextDelta):
+                    first = first or time.perf_counter() - started
+                    text.append(event.text)
+            total = time.perf_counter() - started
+            print(f"  live reply: first token {first or 0:.2f}s, complete {total:.2f}s: {''.join(text).strip()[:100]}")
+            ok = True
+        except ProviderError as err:
+            print(f"  {err.explain()}")
+    return 0 if ok else 1
 
 
 def _log_uncaught(exc_type, exc, tb) -> None:
@@ -114,11 +168,14 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="Plan but do not execute destructive actions")
     parser.add_argument("--startup", action="store_true", help="Register AURA in Windows startup")
     parser.add_argument("--selftest", action="store_true", help="Check every runtime dependency and exit")
+    parser.add_argument("--brain", action="store_true", help="Check the language-model providers with a live, timed reply")
     parser.add_argument("--version", action="version", version=f"AURA {__version__}")
     args = parser.parse_args()
 
     if args.selftest:
         return selftest()
+    if args.brain:
+        return brain_check()
 
     settings = get_settings()
     setup_logging(debug=settings.get("debug_mode", False))
@@ -130,11 +187,14 @@ def main() -> int:
         return 0
 
     assistant = Assistant(dry_run=args.dry_run)
+    from aura.brain import Brain
+
+    brain = Brain(assistant)
 
     if args.text:
-        result = assistant.handle(args.text)
-        print(result.response)
-        return 0 if result.success else 1
+        result = brain.respond(args.text)
+        print(result.text)
+        return 0 if result.ok else 1
 
     # One desktop instance at a time: two would both answer the wake word.
     from aura.utils.single_instance import SingleInstance
@@ -154,7 +214,7 @@ def main() -> int:
     from aura.voice.audio import AudioManager
     from aura.voice.listener import VoiceListener
     from aura.voice.speech_to_text import Transcription, build_transcriber
-    from aura.voice.text_to_speech import WindowsTextToSpeech
+    from aura.voice.text_to_speech import Speaker, build_synthesizer
     from aura.voice.wake_word import WakeWordDetector, ensure_vosk_model
 
     from PySide6.QtCore import Qt
@@ -188,15 +248,29 @@ def main() -> int:
 
     # The listener is muted while AURA speaks so it never hears itself, and
     # the speaker's loudness drives TARS's screens and speech gestures.
-    speaker = WindowsTextToSpeech(
+    speaker = Speaker(
         before=lambda: listener.mute() if listener else None,
         after=lambda: listener.unmute() if listener else None,
         on_level=lambda level: window.report_mouth_level(level) if window else None,
-        voice=settings.get("tts_voice", "default"),
-        rate=int(settings.get("tts_rate", -1) or 0),
-        pitch=int(settings.get("voice_pitch", -4) or 0),
-        character=float(settings.get("voice_character", 45) or 0),
+        synthesizer=build_synthesizer(settings),
+        character=float(settings.get("voice_character", 35) or 0),
     )
+
+    def warm_up() -> None:
+        """Load the voice and the local model now, so the first answer isn't a cold start."""
+        synth = speaker._synth
+        if hasattr(synth, "warm_up"):
+            try:
+                synth.warm_up()
+            except Exception as exc:
+                logger.warning("Voice warm-up failed: %s", exc)
+        # Preload the local model only when it is the first choice (no cloud key set): it takes
+        # ~5 GB of GPU+RAM, which on a 16 GB laptop with a browser open pushes memory to the edge.
+        first = brain.providers.available()[:1]
+        if first and first[0].local and hasattr(first[0], "warm_up"):
+            first[0].warm_up()
+
+    threading.Thread(target=warm_up, name="warm-up", daemon=True).start()
 
     def say(text: str) -> None:
         """Speak from a background event (timer, reminder, API): TARS snaps to attention."""
@@ -231,6 +305,7 @@ def main() -> int:
         on_idle=on_idle,
         speak=speaker.speak_async,
         on_level=lambda level: window.report_mic_level(level) if window else None,
+        on_barge_in=lambda: window.barge_in.emit() if window else None,
     )
 
     def attach_wake_word() -> None:
@@ -247,7 +322,7 @@ def main() -> int:
     threading.Thread(target=attach_wake_word, name="wake-word-setup", daemon=True).start()
 
     # ---- UI ----
-    window = MainWindow(assistant=assistant, listener=listener)
+    window = MainWindow(assistant=assistant, listener=listener, brain=brain)
     settings_panel = SettingsPanel(listener=listener)
     tray = SystemTray(main_window=window, settings_panel=settings_panel)
     window.open_settings.connect(tray.show_settings)
@@ -271,7 +346,7 @@ def main() -> int:
     if settings.get("api_enabled", False):
         from aura.api import ApiServer
 
-        api = ApiServer(assistant, speak=say)
+        api = ApiServer(assistant, speak=say, brain=brain)
         if not api.start():
             on_voice_status("The local API couldn't start; see the log.")
 

@@ -28,9 +28,10 @@ logger = logging.getLogger(__name__)
 
 class ApiServer:
     def __init__(self, assistant, *, speak: Callable[[str], None] | None = None,
-                 host: str | None = None, port: int | None = None) -> None:
+                 host: str | None = None, port: int | None = None, brain=None) -> None:
         settings = get_settings()
         self.assistant = assistant
+        self.brain = brain              # same intelligence as voice and text when present
         self.speak = speak
         self.host = host or str(settings.get("api_bind", "127.0.0.1"))
         self.port = int(port or settings.get("api_port", 8765))
@@ -120,13 +121,22 @@ class ApiServer:
 
     def command(self, text: str, *, speak: bool = False) -> dict:
         with self._lock:  # one command at a time, like a single voice
-            result = self.assistant.handle(text)
+            if self.brain is not None:
+                turn = self.brain.respond(text)
+                response, success, confirm = turn.text, turn.ok, turn.needs_confirmation
+                extra = {"source": turn.source, "provider": turn.provider, "model": turn.model,
+                         "seconds": turn.total_s}
+            else:
+                result = self.assistant.handle(text)
+                response, success, confirm = result.response, result.success, result.requires_confirmation
+                extra = {}
         if speak and self.speak:
-            self.speak(result.response)
+            self.speak(response)
         return {
             "text": text,
-            "response": result.response,
-            "success": result.success,
-            "requires_confirmation": result.requires_confirmation,
-            "state": result.state.value,
+            "response": response,
+            "success": success,
+            "requires_confirmation": confirm,
+            "state": self.assistant.state.current.value,
+            **extra,
         }
