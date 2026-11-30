@@ -3,16 +3,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aura.core.assistant import Assistant
-from support import IsolatedAuraTestCase
+from tars.core.assistant import Assistant
+from support import IsolatedTarsTestCase
 
 
-class ContextTests(IsolatedAuraTestCase):
+class ContextTests(IsolatedTarsTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.home = Path(self.aura_home) / "home"
+        self.home = Path(self.tars_home) / "home"
         (self.home / "Documents").mkdir(parents=True)
-        (self.home / "Projects" / "AURA").mkdir(parents=True)
+        (self.home / "Projects" / "TARS").mkdir(parents=True)
         (self.home / "Documents" / "Kishan Resume.pdf").write_bytes(b"%PDF")
         self._home_patch = patch("pathlib.Path.home", return_value=self.home)
         self._home_patch.start()
@@ -52,7 +52,7 @@ class ContextTests(IsolatedAuraTestCase):
     # ---- memory-backed paths ---------------------------------------------
 
     def test_remembered_folder_opens_by_any_reasonable_name(self):
-        project = self.home / "Projects" / "AURA"
+        project = self.home / "Projects" / "TARS"
         self.assistant.handle(f"remember that my project folder is {project}")
         for phrase in ("open my project folder", "open my project"):
             with self.subTest(phrase=phrase):
@@ -88,7 +88,7 @@ class ContextTests(IsolatedAuraTestCase):
         self.assertIn("Kishan Resume.pdf", result.response)
 
     def test_absolute_reminder_is_accepted(self):
-        with patch("aura.actions.productivity.threading.Timer") as timer:
+        with patch("tars.actions.productivity.threading.Timer") as timer:
             result = self.assistant.handle("remind me at 8 pm to stretch")
         self.assertEqual(result.response, "I'll remind you to stretch at 8 pm.")
         timer.assert_called_once()

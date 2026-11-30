@@ -1,8 +1,8 @@
 """Shared test scaffolding.
 
 Every test that touches ``Assistant``, settings, memory, tasks or the audit
-log must run inside ``IsolatedAuraTestCase`` so it never reads or writes the
-real ``~/.aura`` and never calls Ollama or OpenAI.
+log must run inside ``IsolatedTarsTestCase`` so it never reads or writes the
+real ``~/.tars`` and never calls Ollama or OpenAI.
 """
 from __future__ import annotations
 
@@ -11,23 +11,23 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from aura.config.settings import reset_settings
-from aura.brain.providers import OllamaProvider
-from aura.conversation.ollama import OllamaClient
+from tars.config.settings import reset_settings
+from tars.brain.providers import OllamaProvider
+from tars.conversation.ollama import OllamaClient
 
 
-class IsolatedAuraTestCase(unittest.TestCase):
-    """A private AURA_HOME per test, with the LLM backends switched off."""
+class IsolatedTarsTestCase(unittest.TestCase):
+    """A private TARS_HOME per test, with the LLM backends switched off."""
 
     def setUp(self) -> None:
         super().setUp()
         self._tmp = tempfile.TemporaryDirectory()
-        self.aura_home = self._tmp.name
+        self.tars_home = self._tmp.name
 
-        env = {"AURA_HOME": self.aura_home}
+        env = {"TARS_HOME": self.tars_home}
         self._env = patch.dict(os.environ, env)
         self._env.start()
-        for key in ("OPENAI_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY", "AURA_LLM_API_KEY"):
+        for key in ("OPENAI_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY", "TARS_LLM_API_KEY"):
             os.environ.pop(key, None)  # patch.dict restores them on stop: cloud providers unconfigured
 
         # Offline: the local Ollama server is reported unavailable to every client.

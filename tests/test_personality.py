@@ -4,14 +4,14 @@ import unittest
 
 import numpy as np
 
-from aura.personality import PersonalityProfile, handle_setting_command, persona_prompt, turn_directive
-from aura.voice.text_to_speech import SapiSynthesizer
-from aura.voice.voice_fx import tars_voice
-from aura.config.settings import get_settings
-from support import IsolatedAuraTestCase
+from tars.personality import PersonalityProfile, handle_setting_command, persona_prompt, turn_directive
+from tars.voice.text_to_speech import SapiSynthesizer
+from tars.voice.voice_fx import tars_voice
+from tars.config.settings import get_settings
+from support import IsolatedTarsTestCase
 
 
-class PersonalityCommandTests(IsolatedAuraTestCase):
+class PersonalityCommandTests(IsolatedTarsTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.settings = get_settings()
@@ -53,7 +53,7 @@ class PersonalityCommandTests(IsolatedAuraTestCase):
             self.assertIsNone(handle_setting_command(text, self.settings), text)
 
     def test_assistant_handles_the_command(self):
-        from aura.core.assistant import Assistant
+        from tars.core.assistant import Assistant
 
         result = Assistant(dry_run=True).handle("set humor to 30 percent")
         self.assertTrue(result.success)
@@ -68,14 +68,14 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(PersonalityProfile(humor=0).joke_chance(), 0.0)
 
     def test_scale_bands(self):
-        from aura.personality import _scale
+        from tars.personality import _scale
 
         bands = ("a", "b", "c", "d", "e")
         self.assertEqual([_scale(v, bands) for v in (0, 19, 20, 39, 40, 75, 80, 100)],
                          ["a", "a", "b", "b", "c", "d", "e", "e"])
 
     def test_style_corrections_catch_tics(self):
-        from aura.personality import style_corrections
+        from tars.personality import style_corrections
 
         self.assertEqual(style_corrections(["Rust is a fine choice.", "Binary search halves the range."]), [])
         # Replies Groq actually gave to four greetings in a row (2026-11-30).

@@ -6,11 +6,11 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from aura.api import ApiServer
-from aura.conversation.ollama import OllamaClient
-from aura.core.assistant import Assistant
-from aura.knowledge import KnowledgeAction, KnowledgeIndex
-from support import IsolatedAuraTestCase
+from tars.api import ApiServer
+from tars.conversation.ollama import OllamaClient
+from tars.core.assistant import Assistant
+from tars.knowledge import KnowledgeAction, KnowledgeIndex
+from support import IsolatedTarsTestCase
 
 
 class FakeAnswerer(OllamaClient):
@@ -26,10 +26,10 @@ class FakeAnswerer(OllamaClient):
         return "The thesis deadline is 30 October, according to plan.md."
 
 
-class KnowledgeTests(IsolatedAuraTestCase):
+class KnowledgeTests(IsolatedTarsTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.notes = Path(self.aura_home) / "notes"
+        self.notes = Path(self.tars_home) / "notes"
         (self.notes / "sub").mkdir(parents=True)
         (self.notes / "plan.md").write_text("# Thesis plan\n\nThe thesis deadline is 30 October.\nChapters: intro, method, results.\n")
         (self.notes / "sub" / "retry.py").write_text("def retry(fn, attempts=3):\n    # retry logic with exponential backoff\n    for i in range(attempts):\n        pass\n")
@@ -82,7 +82,7 @@ class KnowledgeTests(IsolatedAuraTestCase):
         self.assertIn("retry.py", result.response)
 
 
-class ApiTests(IsolatedAuraTestCase):
+class ApiTests(IsolatedTarsTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.assistant = Assistant(dry_run=True)

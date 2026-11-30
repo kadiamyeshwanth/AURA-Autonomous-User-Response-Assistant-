@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aura.actions.projects import ProjectAction
-from aura.core.assistant import Assistant
-from support import IsolatedAuraTestCase
+from tars.actions.projects import ProjectAction
+from tars.core.assistant import Assistant
+from support import IsolatedTarsTestCase
 
 HAVE_GIT = shutil.which("git") is not None
 
@@ -17,10 +17,10 @@ def git(cwd: Path, *args: str) -> str:
 
 
 @unittest.skipUnless(HAVE_GIT, "git not installed")
-class ProjectAndGitTests(IsolatedAuraTestCase):
+class ProjectAndGitTests(IsolatedTarsTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.home = Path(self.aura_home) / "home"
+        self.home = Path(self.tars_home) / "home"
         self.repo = self.home / "Projects" / "BTP"
         self.repo.mkdir(parents=True)
         git(self.repo, "init", "-q", "-b", "main")

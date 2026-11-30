@@ -3,12 +3,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import IsolatedAuraTestCase
+from support import IsolatedTarsTestCase
 
-from aura.brain import research
-from aura.brain.tools import ToolRegistry, _resolve
-from aura.voice.speech_text import SentenceChunker, to_speech
-from aura.voice.text_to_speech import parse_voice_blend
+from tars.brain import research
+from tars.brain.tools import ToolRegistry, _resolve
+from tars.voice.speech_text import SentenceChunker, to_speech
+from tars.voice.text_to_speech import parse_voice_blend
 
 
 class SpeechTextTests(unittest.TestCase):
@@ -53,7 +53,7 @@ class SpeechTextTests(unittest.TestCase):
         self.assertEqual(parse_voice_blend(""), [("am_onyx", 1.0)])
 
 
-class FileToolTests(IsolatedAuraTestCase):
+class FileToolTests(IsolatedTarsTestCase):
     def setUp(self):
         super().setUp()
         self.tools = ToolRegistry()
@@ -76,7 +76,7 @@ class FileToolTests(IsolatedAuraTestCase):
         self.assertEqual(path.read_text(), "new")
 
     def test_system_locations_are_refused(self):
-        result = self.tools.run("write_file", {"path": r"C:\Windows\aura.txt", "content": "x"})
+        result = self.tools.run("write_file", {"path": r"C:\Windows\tars.txt", "content": "x"})
         self.assertFalse(result.ok)
 
     def test_read_and_find(self):

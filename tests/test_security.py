@@ -3,21 +3,21 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aura.actions.applications import ApplicationAction, DiscoveredApplication
-from aura.actions.developer import DeveloperAction
-from aura.actions.files import FileAction
-from aura.actions.window_manager import WindowManager
-from aura.core.assistant import Assistant
-from aura.core.models import Intent
-from aura.security.policy import SecurityPolicy
-from support import IsolatedAuraTestCase
+from tars.actions.applications import ApplicationAction, DiscoveredApplication
+from tars.actions.developer import DeveloperAction
+from tars.actions.files import FileAction
+from tars.actions.window_manager import WindowManager
+from tars.core.assistant import Assistant
+from tars.core.models import Intent
+from tars.security.policy import SecurityPolicy
+from support import IsolatedTarsTestCase
 
 
-class SafetyRegressionTests(IsolatedAuraTestCase):
+class SafetyRegressionTests(IsolatedTarsTestCase):
     def test_dry_run_never_launches_bare_known_executable(self):
         action = ApplicationAction(dry_run=True)
-        with patch("aura.actions.applications.shutil.which", return_value=None), patch(
-            "aura.actions.applications.subprocess.Popen"
+        with patch("tars.actions.applications.shutil.which", return_value=None), patch(
+            "tars.actions.applications.subprocess.Popen"
         ) as popen:
             result = action.open("calculator")
         self.assertTrue(result.success)
@@ -81,7 +81,7 @@ class SafetyRegressionTests(IsolatedAuraTestCase):
 
     def test_discovery_refuses_executables_inside_the_windows_directory(self):
         windows_exe = str(Path(os.environ.get("SystemRoot", "C:/Windows")) / "system32" / "format.COM")
-        with patch("aura.actions.applications.shutil.which", return_value=windows_exe), patch.object(
+        with patch("tars.actions.applications.shutil.which", return_value=windows_exe), patch.object(
             ApplicationAction, "_find_shortcut", return_value=None
         ):
             self.assertIsNone(ApplicationAction().discover("format"))
@@ -95,9 +95,9 @@ class SafetyRegressionTests(IsolatedAuraTestCase):
 
     def test_dry_run_never_locks_shuts_down_or_closes_anything(self):
         assistant = Assistant(dry_run=True)
-        with patch("aura.actions.system.subprocess.run") as run_sys, patch(
-            "aura.actions.media.subprocess.run"
-        ) as run_media, patch("aura.actions.window_manager.subprocess.run") as run_win, patch.object(
+        with patch("tars.actions.system.subprocess.run") as run_sys, patch(
+            "tars.actions.media.subprocess.run"
+        ) as run_media, patch("tars.actions.window_manager.subprocess.run") as run_win, patch.object(
             WindowManager, "_is_running", return_value=True
         ):
             self.assertEqual(assistant.handle("lock my pc").response, "I would lock your computer.")
@@ -128,7 +128,7 @@ class SafetyRegressionTests(IsolatedAuraTestCase):
     def test_close_never_force_kills(self):
         manager = WindowManager()
         with patch.object(WindowManager, "_is_running", side_effect=[True, False, False]), patch(
-            "aura.actions.window_manager.subprocess.run"
+            "tars.actions.window_manager.subprocess.run"
         ) as run:
             run.return_value.returncode = 0
             result = manager.close("chrome")
@@ -163,10 +163,10 @@ class SafetyRegressionTests(IsolatedAuraTestCase):
     # ---- Find file ------------------------------------------------------
 
     def test_find_file_reports_but_never_opens_executables(self):
-        exe = Path(self.aura_home) / "setup.exe"
+        exe = Path(self.tars_home) / "setup.exe"
         exe.write_bytes(b"")
-        with patch("aura.actions.files.os.startfile", create=True) as startfile:
-            result = FileAction().find_file("setup", search_root=self.aura_home)
+        with patch("tars.actions.files.os.startfile", create=True) as startfile:
+            result = FileAction().find_file("setup", search_root=self.tars_home)
         self.assertTrue(result.success)
         self.assertIn("don't open that kind of file", result.response)
         startfile.assert_not_called()

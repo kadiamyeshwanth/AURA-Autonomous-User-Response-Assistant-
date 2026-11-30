@@ -3,15 +3,15 @@ import random
 import unittest
 from unittest.mock import patch
 
-from support import IsolatedAuraTestCase
+from support import IsolatedTarsTestCase
 
-from aura.brain.brain import Brain, Delta, StyleFilter, ToolActivity, TurnResult
-from aura.brain.memory import MemoryManager, looks_sensitive
-from aura.brain.providers import OllamaProvider, ProviderError, ProviderManager, StreamEnd, TextDelta, ToolCall
-from aura.brain.tools import ToolResult, command_risk
-from aura.config.settings import get_settings
-from aura.core.assistant import Assistant
-from aura.personality import PersonalityProfile, turn_directive
+from tars.brain.brain import Brain, Delta, StyleFilter, ToolActivity, TurnResult
+from tars.brain.memory import MemoryManager, looks_sensitive
+from tars.brain.providers import OllamaProvider, ProviderError, ProviderManager, StreamEnd, TextDelta, ToolCall
+from tars.brain.tools import ToolResult, command_risk
+from tars.config.settings import get_settings
+from tars.core.assistant import Assistant
+from tars.personality import PersonalityProfile, turn_directive
 
 
 class FakeProvider:
@@ -66,7 +66,7 @@ def call(name, **args):
     return ToolCall(f"id-{name}", name, args, json.dumps(args))
 
 
-class BrainTestCase(IsolatedAuraTestCase):
+class BrainTestCase(IsolatedTarsTestCase):
     def make(self, *providers):
         self.assistant = Assistant(dry_run=True)
         self.brain = Brain(self.assistant, providers=FakeManager(list(providers)), rng=random.Random(1))
@@ -96,7 +96,7 @@ class ConversationTests(BrainTestCase):
         self.make(model)
         self.run_turn("hey, what's up?")
         system = model.calls[0][0]["content"]
-        self.assertIn("TARS-style", system)
+        self.assertIn("robot from Interstellar", system)
         self.assertIn("For THIS reply", system)
         self.assertIn("Now:", system)
 
@@ -195,7 +195,7 @@ class ConfirmationTests(BrainTestCase):
         self.make(model)
         result, _ = self.run_turn("push my code")
         self.assertTrue(result.needs_confirmation)
-        with patch("aura.brain.tools._run_powershell", return_value=ToolResult(True, "exit code 0", "pushed")) as run:
+        with patch("tars.brain.tools._run_powershell", return_value=ToolResult(True, "exit code 0", "pushed")) as run:
             result, _ = self.run_turn("yes")
         run.assert_called_once()
         self.assertIn("Pushed", result.text)
@@ -205,7 +205,7 @@ class ConfirmationTests(BrainTestCase):
         model = FakeProvider("groq", [[call("run_command", command="git push")], "Push?"])
         self.make(model)
         self.run_turn("push my code")
-        with patch("aura.brain.tools._run_powershell") as run:
+        with patch("tars.brain.tools._run_powershell") as run:
             result, _ = self.run_turn("no")
         run.assert_not_called()
         self.assertEqual(result.text, "Cancelled.")
@@ -232,11 +232,11 @@ class HonestyGuardTests(BrainTestCase):
         self.assertIn("Correction: nothing actually ran", result.text)
 
     def test_live_fabrications_are_caught(self):
-        from aura.brain.brain import _CLAIMS_ACTION, _CLAIMS_LOOKUP
+        from tars.brain.brain import _CLAIMS_ACTION, _CLAIMS_LOOKUP
 
         # Replies seen live (2026-11-30) with no tool behind them.
         self.assertTrue(_CLAIMS_LOOKUP.search("Here's your current system status:\n- **CPU**: 100%\n- **Memory**: 83%"))
-        self.assertTrue(_CLAIMS_ACTION.search("I've saved the file `aura_eval.txt` with the words \"TARS was here\"."))
+        self.assertTrue(_CLAIMS_ACTION.search("I've saved the file `tars_eval.txt` with the words \"TARS was here\"."))
         self.assertFalse(_CLAIMS_LOOKUP.search("A CPU runs instructions; memory holds data."))
 
     def test_system_questions_get_real_readings_from_any_model(self):
@@ -277,7 +277,7 @@ class HonestyGuardTests(BrainTestCase):
     def test_a_failed_clear_command_is_reported_honestly_not_handed_to_the_model(self):
         model = FakeProvider("groq", ["VS Code is now open."])
         self.make(model)
-        from aura.core.models import ActionResult, AssistantState
+        from tars.core.models import ActionResult, AssistantState
 
         with patch.object(Assistant, "handle", return_value=ActionResult(
                 False, "I couldn't find VS Code on your computer.", AssistantState.ERROR)):
@@ -374,7 +374,7 @@ class PersonalityRateTests(unittest.TestCase):
         self.assertEqual(joking(PersonalityProfile(humor=0)), 0.0)
 
 
-class CooldownTests(IsolatedAuraTestCase):
+class CooldownTests(IsolatedTarsTestCase):
     def test_a_slow_local_generation_does_not_lock_out_the_local_model(self):
         manager = ProviderManager()
         manager.fail(ProviderError("ollama", "timeout"))
@@ -421,7 +421,7 @@ class RateLimitWaitTests(BrainTestCase):
 
 class FreshInfoTests(unittest.TestCase):
     def test_world_questions_need_sources_small_talk_does_not(self):
-        from aura.brain.brain import _WANTS_FRESH
+        from tars.brain.brain import _WANTS_FRESH
 
         for text in ("What's happening in the AI industry today?", "latest NVIDIA GPU", "who won the match last night",
                      "what's the price of bitcoin right now", "any news on the election?",
@@ -432,7 +432,7 @@ class FreshInfoTests(unittest.TestCase):
             self.assertFalse(_WANTS_FRESH.search(text), text)
 
 
-class GroqRotationTests(IsolatedAuraTestCase):
+class GroqRotationTests(IsolatedTarsTestCase):
     def test_groq_expands_into_its_fallback_models_before_local(self):
         settings = get_settings()
         settings.set("llm_providers", ["groq", "ollama"])
@@ -450,7 +450,7 @@ class GroqRotationTests(IsolatedAuraTestCase):
         self.assertIn("about 34 s", ProviderError("groq", "rate_limit", retry_after=34.0).explain())
 
     def test_retry_after_header_parsing(self):
-        from aura.brain.providers import _duration, _retry_after
+        from tars.brain.providers import _duration, _retry_after
 
         self.assertEqual(_duration("33.99s"), 33.99)
         self.assertEqual(_duration("7m12s"), 432.0)

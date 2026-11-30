@@ -18,7 +18,7 @@ venv/
 Thumbs.db
 desktop.ini
 
-# Secrets and local data (AURA stores runtime data in ~/.aura, never here)
+# Secrets and local data (TARS stores runtime data in ~/.tars, never here)
 .env
 *.log
 

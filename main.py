@@ -6,13 +6,13 @@ import sys
 import threading
 from datetime import datetime
 
-from aura import __version__
-from aura.config.paths import aura_home
-from aura.config.settings import get_settings
-from aura.core.assistant import Assistant
-from aura.core.logger import setup_logging
-from aura.core.models import AssistantState
-from aura.utils import startup
+from tars import __version__
+from tars.config.paths import tars_home
+from tars.config.settings import get_settings
+from tars.core.assistant import Assistant
+from tars.core.logger import setup_logging
+from tars.core.models import AssistantState
+from tars.utils import startup
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 def greeting() -> str:
     hour = datetime.now().hour
     part = "morning" if hour < 12 else ("afternoon" if hour < 17 else "evening")
-    return f"Good {part}. AURA online. All systems nominal."
+    return f"Good {part}. TARS online. All systems nominal."
 
 
 
@@ -40,14 +40,14 @@ def selftest() -> int:
         return "PySide6"
 
     def audio():
-        from aura.voice.audio import AudioManager
+        from tars.voice.audio import AudioManager
         devices = AudioManager.input_devices()
         return f"{len(devices)} input device(s)"
 
     def vosk_check():
         import vosk  # noqa: F401
-        from aura.voice.wake_word import VOSK_MODEL_NAME
-        path = aura_home() / "models" / VOSK_MODEL_NAME
+        from tars.voice.wake_word import VOSK_MODEL_NAME
+        path = tars_home() / "models" / VOSK_MODEL_NAME
         return "model installed" if path.exists() else "model not downloaded yet (first launch will fetch it)"
 
     def whisper_check():
@@ -56,7 +56,7 @@ def selftest() -> int:
         return f"faster-whisper {faster_whisper.__version__}"
 
     def sapi():
-        from aura.voice.text_to_speech import SapiSynthesizer
+        from tars.voice.text_to_speech import SapiSynthesizer
         names = SapiSynthesizer().voice_names
         return f"{len(names)} voice(s)"
 
@@ -70,7 +70,7 @@ def selftest() -> int:
         import OpenGL.GL  # noqa: F401
         from PySide6.QtGui import QGuiApplication, QOffscreenSurface, QOpenGLContext
 
-        from aura.tars.gl_view import surface_format
+        from tars.stage.gl_view import surface_format
 
         _app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
         context = QOpenGLContext()
@@ -84,7 +84,7 @@ def selftest() -> int:
         return f"OpenGL {version[0]}.{version[1]} core (3D TARS)"
 
     def brain():
-        from aura.brain.providers import ProviderManager
+        from tars.brain.providers import ProviderManager
 
         manager = ProviderManager()
         rows = []
@@ -98,11 +98,11 @@ def selftest() -> int:
         return "; ".join(rows)
 
     def voice():
-        from aura.voice.text_to_speech import KOKORO_DIR, KokoroSynthesizer
+        from tars.voice.text_to_speech import KokoroSynthesizer, kokoro_dir
 
         if KokoroSynthesizer.available():
             return "Kokoro neural voice installed"
-        return f"Kokoro files missing in {KOKORO_DIR}; Windows SAPI will be used"
+        return f"Kokoro files missing in {kokoro_dir()}; Windows SAPI will be used"
 
     for name, fn in (("UI", ui), ("Microphone", audio), ("Wake word (Vosk)", vosk_check),
                      ("Speech-to-text (Whisper)", whisper_check), ("Text-to-speech (SAPI)", sapi),
@@ -115,7 +115,7 @@ def selftest() -> int:
         print(f"{name:<{width}}  {status}")
     failed = [name for name, status in checks if status.startswith("FAIL")]
     print()
-    print(f"AURA {__version__}: {'all checks passed' if not failed else 'FAILED: ' + ', '.join(failed)}")
+    print(f"TARS {__version__}: {'all checks passed' if not failed else 'FAILED: ' + ', '.join(failed)}")
     return 1 if failed else 0
 
 
@@ -123,7 +123,7 @@ def brain_check() -> int:
     """Diagnose the brain: each provider's configuration, models, and a timed live reply."""
     import time
 
-    from aura.brain.providers import ProviderError, ProviderManager, TextDelta
+    from tars.brain.providers import ProviderError, ProviderManager, TextDelta
 
     manager = ProviderManager()
     ok = False
@@ -159,17 +159,17 @@ def brain_check() -> int:
 
 def _log_uncaught(exc_type, exc, tb) -> None:
     """Uncaught exceptions go to the log instead of vanishing under pythonw."""
-    logging.getLogger("aura").critical("Uncaught exception", exc_info=(exc_type, exc, tb))
+    logging.getLogger("tars").critical("Uncaught exception", exc_info=(exc_type, exc, tb))
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="AURA - Autonomous User Response Assistant")
+    parser = argparse.ArgumentParser(description="TARS - a voice-controlled Windows desktop assistant")
     parser.add_argument("--text", help="Run a single text command and exit")
     parser.add_argument("--dry-run", action="store_true", help="Plan but do not execute destructive actions")
-    parser.add_argument("--startup", action="store_true", help="Register AURA in Windows startup")
+    parser.add_argument("--startup", action="store_true", help="Register TARS in Windows startup")
     parser.add_argument("--selftest", action="store_true", help="Check every runtime dependency and exit")
     parser.add_argument("--brain", action="store_true", help="Check the language-model providers with a live, timed reply")
-    parser.add_argument("--version", action="version", version=f"AURA {__version__}")
+    parser.add_argument("--version", action="version", version=f"TARS {__version__}")
     args = parser.parse_args()
 
     if args.selftest:
@@ -183,11 +183,11 @@ def main() -> int:
 
     if args.startup:
         startup.register_startup()
-        print("Registered AURA in Windows startup.")
+        print("Registered TARS in Windows startup.")
         return 0
 
     assistant = Assistant(dry_run=args.dry_run)
-    from aura.brain import Brain
+    from tars.brain import Brain
 
     brain = Brain(assistant)
 
@@ -197,35 +197,35 @@ def main() -> int:
         return 0 if result.ok else 1
 
     # One desktop instance at a time: two would both answer the wake word.
-    from aura.utils.single_instance import SingleInstance
+    from tars.utils.single_instance import SingleInstance
 
     instance = SingleInstance()
     if not instance.acquire():
-        print("AURA is already running. Look for its icon in the system tray.")
-        logger.warning("Another AURA instance is running; exiting.")
+        print("TARS is already running. Look for its icon in the system tray.")
+        logger.warning("Another TARS instance is running; exiting.")
         return 2
 
     # Heavy imports only for the desktop app, so --text stays fast.
     from PySide6.QtWidgets import QApplication
 
-    from aura.ui.main_window import MainWindow
-    from aura.ui.settings_panel import SettingsPanel
-    from aura.ui.system_tray import SystemTray
-    from aura.voice.audio import AudioManager
-    from aura.voice.listener import VoiceListener
-    from aura.voice.speech_to_text import Transcription, build_transcriber
-    from aura.voice.text_to_speech import Speaker, build_synthesizer
-    from aura.voice.wake_word import WakeWordDetector, ensure_vosk_model
+    from tars.ui.main_window import MainWindow
+    from tars.ui.settings_panel import SettingsPanel
+    from tars.ui.system_tray import SystemTray
+    from tars.voice.audio import AudioManager
+    from tars.voice.listener import VoiceListener
+    from tars.voice.speech_to_text import Transcription, build_transcriber
+    from tars.voice.text_to_speech import Speaker, build_synthesizer
+    from tars.voice.wake_word import WakeWordDetector, ensure_vosk_model
 
     from PySide6.QtCore import Qt
 
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
-    app.setApplicationName("AURA")
+    app.setApplicationName("TARS")
     app.setQuitOnLastWindowClosed(False)  # closing the window hides it to the tray
 
     if not settings.get("first_run_done", False):
-        from aura.ui.first_run import FirstRunDialog
+        from tars.ui.first_run import FirstRunDialog
 
         FirstRunDialog().exec()  # microphone, wake word, startup; sets first_run_done
 
@@ -237,7 +237,7 @@ def main() -> int:
             window.report_voice_status(message)
 
     # ---- Voice stack: one microphone owner, offline models where available ----
-    models_dir = aura_home() / "models"
+    models_dir = tars_home() / "models"
     transcriber = build_transcriber(
         models_dir,
         settings.get("stt_engine", "auto"),
@@ -246,7 +246,7 @@ def main() -> int:
         on_status=on_voice_status,
     )
 
-    # The listener is muted while AURA speaks so it never hears itself, and
+    # The listener is muted while TARS speaks so it never hears itself, and
     # the speaker's loudness drives TARS's screens and speech gestures.
     speaker = Speaker(
         before=lambda: listener.mute() if listener else None,
@@ -313,7 +313,7 @@ def main() -> int:
         if model_dir is None:
             return
         try:
-            listener.wake = WakeWordDetector(model_dir, wake_word=settings.get("wake_word", "aura"))
+            listener.wake = WakeWordDetector(model_dir, wake_word=settings.get("wake_word", "tars"))
             logger.info("Wake word ready: %s", sorted(listener.wake.words))
         except Exception as exc:
             logger.warning("Wake word unavailable: %s", exc)
@@ -344,7 +344,7 @@ def main() -> int:
 
     api = None
     if settings.get("api_enabled", False):
-        from aura.api import ApiServer
+        from tars.api import ApiServer
 
         api = ApiServer(assistant, speak=say, brain=brain)
         if not api.start():

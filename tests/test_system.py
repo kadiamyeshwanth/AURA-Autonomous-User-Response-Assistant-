@@ -1,6 +1,6 @@
 import unittest
 
-from aura.nlp.intent_parser import IntentParser
+from tars.nlp.intent_parser import IntentParser
 
 
 class SystemIntentTests(unittest.TestCase):

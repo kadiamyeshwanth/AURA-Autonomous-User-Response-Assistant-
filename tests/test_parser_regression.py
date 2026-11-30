@@ -13,15 +13,15 @@ slots are compared. Slot values keep the user's original casing.
 
 History: on 2026-09-18 the table started with 40 passing / 28 failing. The
 week-2 parser rewrite promoted all 28. The failures listed now are
-paraphrases that need the LLM classifier (``aura.nlp.llm_intent``), which
+paraphrases that need the LLM classifier (``tars.nlp.llm_intent``), which
 this file deliberately does not exercise — it scores the offline fast path.
 """
 from __future__ import annotations
 
 import unittest
 
-from aura.core.models import Intent
-from aura.nlp.intent_parser import IntentParser
+from tars.core.models import Intent
+from tars.nlp.intent_parser import IntentParser
 
 Expected = tuple[str, dict[str, str | None]]
 
@@ -55,7 +55,7 @@ PASSING: list[tuple[str, list[Expected]]] = [
     ("Start Visual Studio Code.", [("OPEN_APPLICATION", {"application": "vscode"})]),
     ("Bring up VS Code.", [("OPEN_APPLICATION", {"application": "vscode"})]),
     ("Can you open my code editor?", [("OPEN_APPLICATION", {"application": "vscode"})]),
-    ("hey aura can you open calculator", [("OPEN_APPLICATION", {"application": "calculator"})]),
+    ("hey tars can you open calculator", [("OPEN_APPLICATION", {"application": "calculator"})]),
     ("Yara can you open Spotify", [("OPEN_APPLICATION", {"application": "spotify"})]),
     ("Calculator", [("OPEN_APPLICATION", {"application": "calculator"})]),
     ("Open the terminal.", [("OPEN_APPLICATION", {"application": "windows_terminal"})]),
@@ -106,7 +106,7 @@ PASSING: list[tuple[str, list[Expected]]] = [
     # Web
     ("Search Google for reinforcement learning.", [("SEARCH_WEB", {"query": "reinforcement learning"})]),
     ("search for python tutorials", [("SEARCH_WEB", {"query": "python tutorials"})]),
-    ("AURA, can you search about ice creams", [("SEARCH_WEB", {"query": "ice creams"})]),
+    ("TARS, can you search about ice creams", [("SEARCH_WEB", {"query": "ice creams"})]),
     ("Open YouTube.", [("OPEN_YOUTUBE", {})]),
     ("Search YouTube for Python tutorials.", [("SEARCH_YOUTUBE", {"query": "Python tutorials"})]),
     ("play despacito on youtube", [("SEARCH_YOUTUBE", {"query": "despacito"})]),
@@ -132,7 +132,7 @@ PASSING: list[tuple[str, list[Expected]]] = [
     ("remind me in 10 minutes to call mom", [("SET_REMINDER", {"query": "call mom", "value": "10 minutes"})]),
     ("Remind me at 8 PM.", [("SET_REMINDER", {"query": "that", "value": "8 PM"})]),
     ("Add 'finish BTP' to my tasks.", [("ADD_TASK", {"query": "finish BTP"})]),
-    ("add finish AURA to my task list", [("ADD_TASK", {"query": "finish AURA"})]),
+    ("add finish TARS to my task list", [("ADD_TASK", {"query": "finish TARS"})]),
     ("start focus session", [("START_FOCUS", {"query": "25"})]),
     ("Start a 25-minute focus session.", [("START_FOCUS", {"query": "25"})]),
     ("start a pomodoro for 30", [("START_FOCUS", {"query": "30"})]),
@@ -142,7 +142,7 @@ PASSING: list[tuple[str, list[Expected]]] = [
     ("what is the weather today", [("CHECK_WEATHER", {})]),
     ("will it rain tomorrow", [("CHECK_WEATHER", {})]),
     ("give me my daily briefing", [("DAILY_BRIEFING", {})]),
-    ("AURA, what is this error?", [("DESCRIBE_SCREEN", {"value": "window"})]),
+    ("TARS, what is this error?", [("DESCRIBE_SCREEN", {"value": "window"})]),
     ("enter safe mode", [("SAFE_MODE_ON", {})]),
     ("search my notes for retry logic", [("NOTES_SEARCH", {"query": "retry logic"})]),
     ("what did I write about the database schema", [("NOTES_ASK", {"query": "the database schema"})]),
@@ -173,7 +173,7 @@ PASSING: list[tuple[str, list[Expected]]] = [
     # Projects and git workflow
     ("open my BTP project", [("OPEN_PROJECT", {"query": "BTP", "value": None})]),
     ("Open my Build Beyond project", [("OPEN_PROJECT", {"query": "Build Beyond"})]),
-    ("work on aura", [("OPEN_PROJECT", {"query": "aura"})]),
+    ("work on tars", [("OPEN_PROJECT", {"query": "tars"})]),
     ("open a terminal in my BTP project", [("OPEN_PROJECT", {"query": "BTP", "value": "terminal"})]),
     ("create a new branch called feature-login", [("GIT_BRANCH", {"query": "feature-login"})]),
     ("switch to the main branch", [("GIT_CHECKOUT", {"query": "main"})]),

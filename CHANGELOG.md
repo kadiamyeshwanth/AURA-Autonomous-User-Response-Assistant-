@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Renamed AURA to TARS** everywhere: window, tray, voice and persona, wake
+  word ("TARS" / "hey TARS"; both are in the offline model's vocabulary),
+  installer and executable (`TARS.exe`, `tars.spec`, `installer/tars.iss`),
+  the Python package (`aura/` → `tars/`; the 3D robot package moved to
+  `tars/stage/`), `TARS_*` environment variables and docs. Migration: the data
+  folder `~/.aura` is moved to `~/.tars` on first start (kept in place if it
+  can't be moved), a saved wake word "aura" becomes "tars", the Windows
+  startup entry and single-instance lock recognise the old AURA names so the
+  two can't run side by side. Older entries below keep the name they had.
+
 - **A real brain.** Diagnosis: no language model had ever answered — the
   OpenAI key had no credit (`credit_balance_exhausted`), Ollama wasn't
   installed, and every conversational message fell through to canned

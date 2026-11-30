@@ -1,4 +1,4 @@
-# AURA Architecture Reference
+# TARS Architecture Reference
 
 Updated 2026-09-19 after roadmap Phase 4 (planner, notes, safe mode, API).
 
@@ -6,7 +6,7 @@ Updated 2026-09-19 after roadmap Phase 4 (planner, notes, safe mode, API).
 
 ```
 text, voice (Whisper) or POST /command
-  → Brain.respond (aura/brain/brain.py)           one turn at a time, cancellable
+  → Brain.respond (tars/brain/brain.py)           one turn at a time, cancellable
       1. personality dials ("set humor to 60%")   → instant reply
       2. pending yes/no                            → run or cancel the held action
       3. direct command (parser hit on an allowlisted, unambiguous intent)
@@ -34,18 +34,18 @@ Inside the command system (`Assistant.handle`):
 
 `AssistantState` moves IDLE → THINKING → EXECUTING → SUCCESS/ERROR → SPEAKING → IDLE.
 
-## Brain (`aura/brain`)
+## Brain (`tars/brain`)
 
 - `providers.py` — `Provider` (OpenAI-compatible Chat Completions, streaming,
   tool calls accumulated from deltas; presets groq/openai/gemini/custom;
   one HTTP client per provider, no SDK retries) and `OllamaProvider` (native
   `/api/chat`: `num_ctx` 8192 instead of the 4096 default that silently
-  truncated AURA's prompt, `keep_alive` 10 min, `warm_up()`). Errors are
+  truncated TARS's prompt, `keep_alive` 10 min, `warm_up()`). Errors are
   classified (`auth`, `quota`, `rate_limit`, `network`, `timeout`, `model`,
   …) with per-kind cooldowns; `ProviderManager` skips unconfigured/cooling
   providers and explains why none is available. Keys come only from
   environment variables (`GROQ_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
-  `AURA_LLM_API_KEY`) and are never logged.
+  `TARS_LLM_API_KEY`) and are never logged.
 - `brain.py` — the conversation manager described above; history window by
   character budget (9k local, 28k cloud), older turns summarised in the
   background into `summary`; conversation saved to `conversation.json`.
@@ -59,12 +59,12 @@ Inside the command system (`Assistant.handle`):
 - `research.py` — DuckDuckGo via `ddgs` (backends auto → yahoo → google;
   measured that single backends return nothing at times), page fetch with
   readable-text extraction; private/loopback addresses refused (no SSRF into
-  the LAN or AURA's own API).
+  the LAN or TARS's own API).
 - `memory.py` — one store with the command system (`memory.json`), BM25
   retrieval of relevant items (whole store when ≤ 8), secrets refused,
   `memory_enabled` switch.
 
-## Core (`aura/core`)
+## Core (`tars/core`)
 
 - `assistant.py` — `Assistant`, the orchestrator described above. Also owns the
   confirmation state machine (`_confirmation_decision`, `_handle_confirmation`):
@@ -84,9 +84,9 @@ Inside the command system (`Assistant.handle`):
   (`name, application, query, key, value, destination`) and `ActionResult`.
 - `state_manager.py` — observable current state; listener errors are swallowed.
 - `audit.py` — append-only `logs/commands.jsonl` with API-key/password masking.
-- `logger.py` — console + rotating file log under `AURA_HOME/logs`.
+- `logger.py` — console + rotating file log under `TARS_HOME/logs`.
 
-## Understanding (`aura/nlp`)
+## Understanding (`tars/nlp`)
 
 - `intent_parser.py` — `IntentParser`. Rules are ordered by specificity:
   dangerous → meta → memory management → system queries → system control →
@@ -104,14 +104,14 @@ Inside the command system (`Assistant.handle`):
   bare numbers into minutes. `looks_like_command` is a cheap gate so chat
   never waits on the model.
 
-## Safety (`aura/security/policy.py`)
+## Safety (`tars/security/policy.py`)
 
 Three tiers: `_SAFE` runs, `_CONFIRM` asks (the "convenience" subset can be
 relaxed with the `confirm_dangerous_actions` setting), `_ALWAYS_CONFIRM` and
 `_HIGH_RISK` always ask. Confirmation messages name the target. Unknown app
 launches are `OPEN_DISCOVERED_APPLICATION`, always confirmed.
 
-## Actions (`aura/actions`)
+## Actions (`tars/actions`)
 
 All return `ExecutionResult(success, response, path)`; `path` lets the
 assistant remember what was touched. Every module honours `dry_run`.
@@ -147,42 +147,42 @@ assistant remember what was touched. Every module honours `dry_run`.
 - `productivity.py` — timers, reminders (duration or clock time), focus
   sessions, task list.
 
-## Knowledge (`aura/knowledge`) and API (`aura/api`)
+## Knowledge (`tars/knowledge`) and API (`tars/api`)
 
 `KnowledgeIndex` chunks text/code files (30 lines, 6 overlap) and ranks
 with BM25; `KnowledgeAction.search/ask` speak results, `ask` grounding the
 local model on the top passages. `ApiServer` is a `ThreadingHTTPServer`
 with a bearer token, serialising commands through the assistant.
 
-## Plugins (`aura/plugins`)
+## Plugins (`tars/plugins`)
 
 `Plugin(name, patterns, handle, description, risk)` declared in
-`~/.aura/plugins/*.py`; `PluginRegistry` loads them, `Assistant.handle`
+`~/.tars/plugins/*.py`; `PluginRegistry` loads them, `Assistant.handle`
 matches them after workflows and runs them through the policy as `PLUGIN`
 (safe) or `PLUGIN_CONFIRM`. Handlers get a `PluginContext` (recall,
 remember, setting, dry_run).
 
-## Conversation (`aura/conversation`)
+## Conversation (`tars/conversation`)
 
 - `ollama.py` — `OllamaClient` for the features that still call Ollama
   directly: screen questions (vision model), note answers, and the
   command system's legacy intent guesser. Conversation itself is the
-  brain's (`aura/brain`).
+  brain's (`tars/brain`).
 
-## Memory (`aura/memory`)
+## Memory (`tars/memory`)
 
 - `short_term.py` — deque of user/assistant turns; also the history fed to
   the chat models (so action results are visible to them).
-- `long_term.py` — `AURA_HOME/memory.json`, keys lower-cased, values as typed.
+- `long_term.py` — `TARS_HOME/memory.json`, keys lower-cased, values as typed.
   `Assistant._recall_path` tolerates "folder/project/path" suffixes.
 - `storage.py` — atomic JSON read/write.
 
-## Voice (`aura/voice`)
+## Voice (`tars/voice`)
 
 ```
 AudioManager (one sounddevice stream, 30 ms frames @ 16 kHz)
   → VoiceListener thread
-      idle:    WakeWordDetector.feed(frame)      Vosk, grammar ["aura", "hey aura", "[unk]"]
+      idle:    WakeWordDetector.feed(frame)      Vosk, grammar ["tars", "hey tars", "[unk]"]
       wake:    speak("Yes?") with the mic muted → Endpointer trims one utterance
       capture: Transcriber.transcribe(audio)     Whisper base.en (+ technical vocabulary prompt) → Vosk → Google
       speaking: only the wake word is checked    → barge-in: stop speech, capture
@@ -190,13 +190,13 @@ AudioManager (one sounddevice stream, 30 ms frames @ 16 kHz)
 ```
 
 - `audio.py` — `AudioManager`: the only microphone owner. Opens the device at
-  its native rate, resamples to 16 kHz, queues frames; `drain()` after AURA
+  its native rate, resamples to 16 kHz, queues frames; `drain()` after TARS
   speaks. Device listing/resolution lives here.
 - `endpointer.py` — energy VAD with adaptive noise floor, pre-roll, silence
   end, max length and start timeout.
 - `wake_word.py` — Vosk keyword spotting. Fires only when a *final*
-  hypothesis is exactly the wake phrase ("or a" sounds like "aura", so
-  "or a coffee" → `aura [unk]` is rejected). Downloads the model on first
+  hypothesis is exactly the wake phrase ("or a" sounds like "tars", so
+  "or a coffee" → `tars [unk]` is rejected). Downloads the model on first
   use.
 - `speech_to_text.py` — `Transcriber` protocol with Whisper (offline, loads
   in the background, fully offline once cached), Vosk and Google
@@ -218,7 +218,7 @@ AudioManager (one sounddevice stream, 30 ms frames @ 16 kHz)
   Kokoro is ~0.3× real time on short inputs but ~0.65× on long ones).
 - `voice_fx.py` — the mechanical character chain applied to every voice.
 
-## TARS stage (`aura/tars/`)
+## TARS stage (`tars/stage/`)
 
 - `rig.py` — dimensions (height 1.0; four 0.094-wide, 0.235-deep slabs; hip
   axle at 0.78), the `Pose` (per-slab hip swing, slide, lower-section
@@ -244,7 +244,7 @@ AudioManager (one sounddevice stream, 30 ms frames @ 16 kHz)
 - `fallback_view.py` — same rig/animator projected with numpy and filled
   with QPainter; used automatically when OpenGL fails.
 
-## Personality (`aura/personality/`)
+## Personality (`tars/personality/`)
 
 `PersonalityProfile` (humor, sarcasm, honesty, professionalism 0–100;
 `response_length`, `formality`) → `persona_prompt()` (style guide written as
@@ -255,7 +255,7 @@ tested over 2,000 samples). `handle_setting_command(text)` applies "set
 humor to 60 percent", nudges, formality and detail changes; the brain
 checks it first.
 
-## UI (`aura/ui/`)
+## UI (`tars/ui/`)
 
 - `main_window.py` — `MainWindow`: the stage fills the window; overlays are
   the top bar (state, CPU/MEM/PWR/time, toggles), `Transcript`, the
@@ -270,8 +270,14 @@ checks it first.
 
 ## Configuration and data
 
-`aura/config/paths.py::aura_home()` → `~/.aura` or `$AURA_HOME`.
-`aura/config/settings.py` — JSON settings with defaults; `reset_settings()`
+`tars/config/paths.py::tars_home()` → `~/.tars` or `$TARS_HOME`. If only the
+pre-rename `~/.aura` exists it is renamed to `~/.tars` on the first call (kept
+in use if the move fails). Nothing may call `tars_home()` at import time: a
+module-level call once ran that migration from a test import.
+Settings rewrite a saved wake word "aura" to "tars"; `utils/startup.py` and
+`utils/single_instance.py` also recognise the old `AURA_Assistant` startup
+entry and `AURA-Assistant-Desktop` mutex.
+`tars/config/settings.py` — JSON settings with defaults; `reset_settings()`
 for tests. Every key in `_DEFAULTS` is read somewhere; unknown keys in an
 old config.json (e.g. the removed `avatar_*` ones) are ignored on load.
 Personality: `humor`, `sarcasm`, `honesty`, `professionalism`,
@@ -282,7 +288,7 @@ Personality: `humor`, `sarcasm`, `honesty`, `professionalism`,
 
 ## Tests (`tests/`)
 
-`support.IsolatedAuraTestCase` gives each test a private `AURA_HOME`, reports
+`support.IsolatedTarsTestCase` gives each test a private `TARS_HOME`, reports
 Ollama unavailable and OpenAI unconfigured. `test_parser_regression.py` is
 the PASSING / KNOWN_FAILURES scoreboard for the offline parser.
 `test_llm_intent.py` covers the classifier with a fake Ollama.

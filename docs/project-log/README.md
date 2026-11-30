@@ -1,6 +1,6 @@
-# AURA Project Log
+# TARS Project Log
 
-Durable handoff record for the AURA project. Read in this order:
+Durable handoff record for the TARS project. Read in this order:
 
 1. `architecture.md` — what each package does and how one utterance flows through the system.
 2. `setup-and-operations.md` — Python setup, dependencies, commands, where runtime data lives.

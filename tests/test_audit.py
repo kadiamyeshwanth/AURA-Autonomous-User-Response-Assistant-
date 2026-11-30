@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from aura.core.audit import CommandAudit
+from tars.core.audit import CommandAudit
 
 
 class CommandAuditTests(unittest.TestCase):

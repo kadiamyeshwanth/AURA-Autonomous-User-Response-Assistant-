@@ -4,10 +4,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from aura.actions.calendar import CalendarAction
-from aura.actions.github import GitHubAction
-from aura.core.assistant import Assistant
-from support import IsolatedAuraTestCase
+from tars.actions.calendar import CalendarAction
+from tars.actions.github import GitHubAction
+from tars.core.assistant import Assistant
+from support import IsolatedTarsTestCase
 
 
 def ics(now: datetime) -> str:
@@ -56,11 +56,11 @@ END:VCALENDAR
 """
 
 
-class CalendarTests(IsolatedAuraTestCase):
+class CalendarTests(IsolatedTarsTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.now = datetime.now().replace(hour=8, minute=0, second=0, microsecond=0)
-        self.path = Path(self.aura_home) / "cal.ics"
+        self.path = Path(self.tars_home) / "cal.ics"
         self.path.write_text(ics(self.now), encoding="utf-8")
 
     def test_today_lists_timed_all_day_and_recurring_events_in_order(self):
@@ -87,17 +87,17 @@ class CalendarTests(IsolatedAuraTestCase):
         self.assertIn("Design review", assistant.briefing())
 
     def test_unreadable_feed_is_reported_softly(self):
-        result = CalendarAction().day(str(Path(self.aura_home) / "missing.ics"), 0)
+        result = CalendarAction().day(str(Path(self.tars_home) / "missing.ics"), 0)
         self.assertFalse(result.success)
         self.assertIn("couldn't read your calendar", result.response)
 
 
-class GitHubTests(IsolatedAuraTestCase):
+class GitHubTests(IsolatedTarsTestCase):
     def test_slug_from_https_and_ssh_remotes(self):
-        for url in ("https://github.com/kishan/aura.git", "git@github.com:kishan/aura.git",
-                    "ssh://git@github.com/kishan/aura", "https://github.com/kishan/aura/"):
+        for url in ("https://github.com/kishan/tars.git", "git@github.com:kishan/tars.git",
+                    "ssh://git@github.com/kishan/tars", "https://github.com/kishan/tars/"):
             with self.subTest(url=url):
-                self.assertEqual(GitHubAction.slug_from_remote(url), "kishan/aura")
+                self.assertEqual(GitHubAction.slug_from_remote(url), "kishan/tars")
         self.assertIsNone(GitHubAction.slug_from_remote("https://gitlab.com/x/y.git"))
 
     def test_account_pages_need_no_repository(self):
@@ -106,14 +106,14 @@ class GitHubTests(IsolatedAuraTestCase):
 
     def test_repo_pages_use_the_current_project_remote(self):
         assistant = Assistant(dry_run=True)
-        assistant.context.last_project = Path(self.aura_home)
-        with patch.object(GitHubAction, "slug", return_value="kishan/aura"), patch.object(
-            type(assistant), "_repository", return_value=Path(self.aura_home)
+        assistant.context.last_project = Path(self.tars_home)
+        with patch.object(GitHubAction, "slug", return_value="kishan/tars"), patch.object(
+            type(assistant), "_repository", return_value=Path(self.tars_home)
         ):
             self.assertEqual(assistant.handle("open this repo on github").response,
-                             "I would open the repository for kishan/aura on GitHub.")
+                             "I would open the repository for kishan/tars on GitHub.")
             self.assertEqual(assistant.handle("open the current project's issues on github").response,
-                             "I would open its issues for kishan/aura on GitHub.")
+                             "I would open its issues for kishan/tars on GitHub.")
 
     def test_without_a_remote_it_explains(self):
         assistant = Assistant(dry_run=True)

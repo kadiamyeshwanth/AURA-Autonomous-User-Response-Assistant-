@@ -2,9 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from aura.core.assistant import Assistant
-from aura.skills.registry import WorkflowRegistry
-from support import IsolatedAuraTestCase
+from tars.core.assistant import Assistant
+from tars.skills.registry import WorkflowRegistry
+from support import IsolatedTarsTestCase
 
 
 class WorkflowRegistryTests(unittest.TestCase):
@@ -14,7 +14,7 @@ class WorkflowRegistryTests(unittest.TestCase):
             self.assertIsNone(registry.match("not a configured workflow"))
 
 
-class BuiltinWorkflowTests(IsolatedAuraTestCase):
+class BuiltinWorkflowTests(IsolatedTarsTestCase):
     def test_start_coding_runs_its_steps_in_dry_run(self):
         result = Assistant(dry_run=True).handle("start coding")
         self.assertTrue(result.success)

@@ -3,11 +3,11 @@ import json
 import unittest
 from unittest.mock import patch
 
-from aura.conversation.ollama import OllamaClient
-from aura.core.assistant import Assistant
-from aura.nlp.llm_intent import LLMIntentClassifier
-from aura.nlp.llm_planner import LLMPlanner
-from support import IsolatedAuraTestCase
+from tars.conversation.ollama import OllamaClient
+from tars.core.assistant import Assistant
+from tars.nlp.llm_intent import LLMIntentClassifier
+from tars.nlp.llm_planner import LLMPlanner
+from support import IsolatedTarsTestCase
 
 
 class FakeModel(OllamaClient):
@@ -48,7 +48,7 @@ def planning_assistant(plan, confidence=0.9):
     return assistant, model
 
 
-class SafeModeTests(IsolatedAuraTestCase):
+class SafeModeTests(IsolatedTarsTestCase):
     def test_safe_mode_blocks_actions_but_not_questions(self):
         assistant = Assistant(dry_run=True)
         self.assertIn("Safe mode on", assistant.handle("enter safe mode").response)
@@ -67,23 +67,23 @@ class SafeModeTests(IsolatedAuraTestCase):
     def test_safe_mode_blocks_model_guesses_and_plans_without_a_read_back(self):
         assistant, _ = planning_assistant(MORNING)
         assistant.handle("enter safe mode")
-        with patch("aura.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
+        with patch("tars.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
             result = assistant.handle("set me up for the morning, spotify then downloads then a focus session")
         self.assertFalse(result.success)
         self.assertFalse(result.requires_confirmation)
 
 
-class PlannerTests(IsolatedAuraTestCase):
+class PlannerTests(IsolatedTarsTestCase):
     def test_plan_is_read_back_then_executed_in_order(self):
         assistant, model = planning_assistant(MORNING)
-        with patch("aura.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
+        with patch("tars.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
             result = assistant.handle("set me up for the morning, spotify then downloads then a focus session")
         self.assertTrue(result.requires_confirmation)
         self.assertEqual(
             result.response,
             "I'll do 3 things: open Spotify, open your Downloads folder and start a 25-minute focus session. Go ahead?",
         )
-        with patch("aura.actions.productivity.threading.Timer"):
+        with patch("tars.actions.productivity.threading.Timer"):
             done = assistant.handle("yes")
         self.assertTrue(done.success)
         self.assertIn("I would open Spotify.", done.response)
@@ -93,7 +93,7 @@ class PlannerTests(IsolatedAuraTestCase):
 
     def test_no_cancels_the_whole_plan(self):
         assistant, _ = planning_assistant(MORNING)
-        with patch("aura.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
+        with patch("tars.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
             assistant.handle("set me up: spotify, downloads and a focus session")
         self.assertEqual(assistant.handle("no thanks").response, "Understood. The plan cancelled.")
         self.assertIsNone(assistant._pending_plan)
@@ -102,7 +102,7 @@ class PlannerTests(IsolatedAuraTestCase):
         plan = [step("OPEN_APPLICATION", application="notepad"), step("CREATE_FOLDER", query="Reports"),
                 step("OPEN_FOLDER", application="documents")]
         assistant, _ = planning_assistant(plan)
-        with patch("aura.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
+        with patch("tars.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
             proposal = assistant.handle("get me going: notepad, a Reports folder and my documents")
         self.assertIn("I'll do 3 things", proposal.response)
         first = assistant.handle("yes")
@@ -123,17 +123,17 @@ class PlannerTests(IsolatedAuraTestCase):
 
     def test_low_confidence_or_single_step_plans_do_not_read_back_as_a_plan(self):
         assistant, _ = planning_assistant(MORNING, confidence=0.3)
-        with patch("aura.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
+        with patch("tars.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
             result = assistant.handle("set me up for the morning, spotify then downloads")
         self.assertFalse(result.requires_confirmation)  # fell through to conversation
         assistant, _ = planning_assistant([step("OPEN_APPLICATION", application="notepad")])
-        with patch("aura.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
+        with patch("tars.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
             result = assistant.handle("get me set up and open the notepad thing")
         self.assertEqual(result.response, "I think you want me to open Notepad. Should I?")
 
     def test_planner_only_runs_for_multi_step_wording(self):
         assistant, model = planning_assistant(MORNING)
-        with patch("aura.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
+        with patch("tars.core.assistant.LLMIntentClassifier.looks_like_command", return_value=True):
             assistant.handle("can you sort out the sound situation")
         self.assertEqual(model.calls, 1)  # classifier only, no plan attempt
 

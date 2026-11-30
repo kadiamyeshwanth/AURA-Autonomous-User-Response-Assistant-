@@ -1,10 +1,10 @@
-"""Example AURA plugin. Copy this file to ~/.aura/plugins/ and say "say hello to Kishan".
+"""Example TARS plugin. Copy this file to ~/.tars/plugins/ and say "say hello to Kishan".
 
 A plugin is a Python file that defines PLUGIN (or a PLUGINS list). It gets the
 regex match and a context with long-term memory, settings and the dry-run flag,
-and returns the sentence AURA should say. risk="confirm" makes AURA ask first.
+and returns the sentence TARS should say. risk="confirm" makes TARS ask first.
 """
-from aura.plugins import Plugin
+from tars.plugins import Plugin
 
 
 def greet(match, ctx):

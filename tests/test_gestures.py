@@ -2,7 +2,7 @@
 import random
 import unittest
 
-from aura.ui.main_window import _STAGE_COMMANDS, react_gesture
+from tars.ui.main_window import _STAGE_COMMANDS, react_gesture
 
 
 class _Always(random.Random):
@@ -25,7 +25,7 @@ class ReactTests(unittest.TestCase):
             ("thanks, that helped", "Any time."): "bow",
             ("tell me a joke", "Why did the robot cross the road?"): "laugh",
             ("I passed my exam!", "Congratulations."): "excited",
-            ("hey AURA", "Here."): "nod",
+            ("hey TARS", "Here."): "nod",
             ("what's the meaning of life", "I don't know. Nobody does."): "shrug",
         }
         for (user, reply), gesture in cases.items():
@@ -43,7 +43,7 @@ class GestureCommandTests(unittest.TestCase):
         self.assertEqual(stage("take a bow"), "bow")
         self.assertEqual(stage("TARS, dance for me"), "excited")
         self.assertEqual(stage("shrug"), "shrug")
-        self.assertEqual(stage("aura nod"), "nod")
+        self.assertEqual(stage("tars nod"), "nod")
 
     def test_ordinary_sentences_are_not_gesture_commands(self):
         for text in ("make me laugh", "how do I bow out of a meeting politely", "what does a shrug emoji mean",

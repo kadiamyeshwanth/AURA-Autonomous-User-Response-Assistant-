@@ -3,10 +3,10 @@ import base64
 import unittest
 from unittest.mock import patch
 
-from aura.actions.screen import ScreenAction
-from aura.conversation.ollama import OllamaClient
-from aura.core.assistant import Assistant
-from support import IsolatedAuraTestCase
+from tars.actions.screen import ScreenAction
+from tars.conversation.ollama import OllamaClient
+from tars.core.assistant import Assistant
+from support import IsolatedTarsTestCase
 
 PNG = b"\x89PNG\r\n\x1a\nfake"
 
@@ -24,7 +24,7 @@ class FakeVision(OllamaClient):
         return "It's a Python traceback: ModuleNotFoundError for 'requests'. Install it with pip."
 
 
-class ScreenTests(IsolatedAuraTestCase):
+class ScreenTests(IsolatedTarsTestCase):
     def test_question_and_image_reach_the_local_model(self):
         client = FakeVision()
         action = ScreenAction(client)
@@ -41,7 +41,7 @@ class ScreenTests(IsolatedAuraTestCase):
         client = FakeVision()
         assistant._screen = ScreenAction(client)
         with patch.object(ScreenAction, "capture", return_value=PNG):
-            result = assistant.handle("AURA, what is this error?")
+            result = assistant.handle("TARS, what is this error?")
         self.assertIn("ModuleNotFoundError", result.response)
         self.assertEqual(assistant.short_term.get_context()[-1]["content"], result.response)
 

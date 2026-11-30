@@ -1,9 +1,9 @@
 import unittest
 
-from aura.core.assistant import Assistant
-from aura.core.models import AssistantState
-from aura.nlp.intent_parser import IntentParser
-from support import IsolatedAuraTestCase
+from tars.core.assistant import Assistant
+from tars.core.models import AssistantState
+from tars.nlp.intent_parser import IntentParser
+from support import IsolatedTarsTestCase
 
 
 class IntentParserTests(unittest.TestCase):
@@ -21,7 +21,7 @@ class IntentParserTests(unittest.TestCase):
         self.assertEqual(IntentParser().parse("delete all my files").name, "UNKNOWN")
 
 
-class AssistantTests(IsolatedAuraTestCase):
+class AssistantTests(IsolatedTarsTestCase):
     def test_dry_run_has_successful_response(self):
         result = Assistant(dry_run=True).handle("open Notepad")
         self.assertTrue(result.success)
@@ -35,7 +35,7 @@ class AssistantTests(IsolatedAuraTestCase):
         self.assertIn("won't perform", result.response)
 
     def test_conversation_is_not_the_command_systems_job(self):
-        # Chat goes to the brain (aura.brain); the command system says it isn't a command.
+        # Chat goes to the brain (tars.brain); the command system says it isn't a command.
         result = Assistant(dry_run=True).handle("Hi, how are you?")
         self.assertFalse(result.success)
         self.assertIn("recognise", result.response)
@@ -46,14 +46,14 @@ class AssistantTests(IsolatedAuraTestCase):
         self.assertEqual(result.response, "I would search the web for Python tutorials.")
 
     def test_understands_natural_voice_search_phrase(self):
-        result = Assistant(dry_run=True).handle("AURA, can you search about ice creams")
+        result = Assistant(dry_run=True).handle("TARS, can you search about ice creams")
         self.assertTrue(result.success)
         self.assertIn("ice creams", result.response)
 
     def test_parses_a_task_command(self):
-        intent = IntentParser().parse("add finish AURA to my task list")
+        intent = IntentParser().parse("add finish TARS to my task list")
         self.assertEqual(intent.name, "ADD_TASK")
-        self.assertEqual(intent.query, "finish AURA")
+        self.assertEqual(intent.query, "finish TARS")
 
     def test_parses_rename_with_source_and_destination(self):
         intent = IntentParser().parse("rename C:/notes.txt to ideas.txt")

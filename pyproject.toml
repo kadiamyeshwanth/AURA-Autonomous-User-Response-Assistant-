@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "aura-assistant"
+name = "tars-assistant"
 version = "1.0.0b1"
-description = "AURA - a voice-controlled Windows desktop assistant with a TARS-inspired 3D robot"
+description = "TARS - a voice-controlled Windows desktop assistant with an Interstellar-inspired 3D robot"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -35,13 +35,13 @@ dependencies = [
 build = ["pyinstaller>=6"]
 
 [project.scripts]
-aura = "main:main"
+tars = "main:main"
 
 [tool.setuptools]
 py-modules = ["main"]
 
 [tool.setuptools.packages.find]
-include = ["aura*"]
+include = ["tars*"]
 
 [tool.ruff]
 line-length = 120

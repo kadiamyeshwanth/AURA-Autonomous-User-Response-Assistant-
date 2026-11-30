@@ -17,5 +17,5 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Run tests
         env:
-          AURA_HOME: ${{ runner.temp }}ura-home
+          TARS_HOME: ${{ runner.temp }}ura-home
         run: python -m unittest discover -s tests -v

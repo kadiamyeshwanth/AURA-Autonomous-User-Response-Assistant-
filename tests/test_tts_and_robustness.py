@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-from aura.actions.applications import ApplicationAction
-from aura.voice.text_to_speech import WindowsTextToSpeech
+from tars.actions.applications import ApplicationAction
+from tars.voice.text_to_speech import WindowsTextToSpeech
 
 
 class SilentSpeaker(WindowsTextToSpeech):
@@ -83,7 +83,7 @@ class LaunchRobustnessTests(unittest.TestCase):
         action = ApplicationAction()
         with patch.object(ApplicationAction, "_running_image", return_value="chrome.exe"), patch.object(
             ApplicationAction, "_bring_to_front", return_value=True
-        ), patch("aura.actions.applications.subprocess.Popen") as popen:
+        ), patch("tars.actions.applications.subprocess.Popen") as popen:
             result = action.open("chrome")
         self.assertEqual(result.response, "Chrome is already open. I brought it to the front.")
         popen.assert_not_called()
@@ -94,8 +94,8 @@ class LaunchRobustnessTests(unittest.TestCase):
         dead = unittest.mock.Mock()
         dead.poll.return_value = 3
         with patch.object(ApplicationAction, "_running_image", return_value=None), patch(
-            "aura.actions.applications.shutil.which", return_value="C:/fake/notepad.exe"
-        ), patch("aura.actions.applications.subprocess.Popen", return_value=dead):
+            "tars.actions.applications.shutil.which", return_value="C:/fake/notepad.exe"
+        ), patch("tars.actions.applications.subprocess.Popen", return_value=dead):
             result = action.open("notepad")
         self.assertFalse(result.success)
         self.assertIn("failed to start", result.response)
@@ -106,8 +106,8 @@ class LaunchRobustnessTests(unittest.TestCase):
         handed_off = unittest.mock.Mock()
         handed_off.poll.return_value = 0
         with patch.object(ApplicationAction, "_running_image", return_value=None), patch(
-            "aura.actions.applications.shutil.which", return_value="C:/fake/chrome.exe"
-        ), patch("aura.actions.applications.subprocess.Popen", return_value=handed_off):
+            "tars.actions.applications.shutil.which", return_value="C:/fake/chrome.exe"
+        ), patch("tars.actions.applications.subprocess.Popen", return_value=handed_off):
             result = action.open("chrome")
         self.assertTrue(result.success)
         self.assertEqual(result.response, "Opening Chrome.")

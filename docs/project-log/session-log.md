@@ -5,6 +5,24 @@ is next. The full roadmap is at the bottom.
 
 ---
 
+## 2026-11-30 — Renamed AURA to TARS
+
+- Everything renamed (user's choice, "everything" scope): UI, voice, persona,
+  wake word, installer/exe, `aura/` → `tars/` package (3D robot package →
+  `tars/stage/` to avoid `tars/tars/`), `TARS_*` env vars, docs. Earlier
+  entries in this log keep the AURA name and paths they had at the time.
+- Checked first: "tars" and "hey tars" are in the Vosk small model's
+  vocabulary (Vosk warns about missing grammar words; it warned only for a
+  misspelling).
+- Migration: `~/.aura` → `~/.tars`, wake word "aura" → "tars", legacy startup
+  entry and mutex recognised. The real data folder was moved during a test run
+  by an import-time `tars_home()` call (data verified intact: settings,
+  memories, 0.55 GB of models); fixed by resolving the Kokoro folder lazily and
+  checking that importing every module calls `tars_home()` zero times.
+- Not changed: the repository folder name (`E:\project\AURA`), the GitHub repo
+  name, the installer's previous build at `%LOCALAPPDATA%\Programs\AURA` and its
+  `AURA_Assistant` startup entry (still launches the old build at login).
+
 ## 2026-11-30 — Groq live, lessons from the TARS-AI community project
 
 - Groq key verified (first token 0.09–0.39 s across gpt-oss-120b, qwen3.8-27b,

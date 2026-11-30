@@ -1,4 +1,4 @@
-"""Live evaluation of AURA's brain against a real model.
+"""Live evaluation of TARS's brain against a real model.
 
     python scripts/eval_brain.py                 # whatever providers are configured
     python scripts/eval_brain.py --only ollama   # force one provider
@@ -7,7 +7,7 @@
 Runs general, technical, reasoning, casual, context-retention, research and
 tool cases through the same Brain the app uses, checks each answer
 automatically (facts, tool use, recall, style rules) and times it. Uses a
-throwaway AURA_HOME, so your memories and settings are untouched. Real
+throwaway TARS_HOME, so your memories and settings are untouched. Real
 actions are limited to opening VS Code, reading system status, searching
 files and writing one file in a temp folder.
 """
@@ -71,7 +71,7 @@ def cases(tmp: Path) -> list[dict]:
              category="tools"),
         case("find file", f"Find files named eval_marker in {tmp}", any_of=("eval_marker",), tool="find_files",
              category="tools"),
-        case("write file", f"Save a file at {tmp / 'aura_eval.txt'} containing the words: TARS was here",
+        case("write file", f"Save a file at {tmp / 'tars_eval.txt'} containing the words: TARS was here",
              tool="write_file", category="tools"),
     ]
 
@@ -85,12 +85,12 @@ def main() -> int:
                     help="seconds between questions, to simulate a person talking (free tiers limit tokens/minute)")
     args = ap.parse_args()
 
-    tmp = Path(tempfile.mkdtemp(prefix="aura-eval-", dir=Path.home()))
-    os.environ["AURA_HOME"] = str(tmp / "home")
+    tmp = Path(tempfile.mkdtemp(prefix="tars-eval-", dir=Path.home()))
+    os.environ["TARS_HOME"] = str(tmp / "home")
     (tmp / "eval_marker.txt").write_text("marker")
-    from aura.brain import Brain, ToolActivity
-    from aura.config.settings import get_settings
-    from aura.core.assistant import Assistant
+    from tars.brain import Brain, ToolActivity
+    from tars.config.settings import get_settings
+    from tars.core.assistant import Assistant
 
     settings = get_settings()
     settings.set("first_run_done", True)
@@ -138,7 +138,7 @@ def main() -> int:
               f"{result.source}/{result.provider or '-'} {', '.join(problems)}")
     print(f"\n{passed}/{len(rows)} passed")
     if args.report:
-        lines = [f"# AURA brain evaluation\n\n{passed}/{len(rows)} passed. Providers: "
+        lines = [f"# TARS brain evaluation\n\n{passed}/{len(rows)} passed. Providers: "
                  f"{', '.join(p.label + ' ' + p.model for p in brain.providers.available())}\n"]
         for c, r, tools, problems in rows:
             lines.append(f"## {'PASS' if not problems else 'FAIL'}: {c['name']} ({c['category']})\n\n**Prompt:** "

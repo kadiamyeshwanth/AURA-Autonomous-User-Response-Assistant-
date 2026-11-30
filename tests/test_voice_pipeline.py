@@ -8,13 +8,13 @@ from pathlib import Path
 
 import numpy as np
 
-from aura.voice.audio import FRAME_SAMPLES, SAMPLE_RATE, AudioManager, resample
-from aura.voice.endpointer import Endpointer
-from aura.voice.listener import VoiceListener
-from aura.voice.speech_to_text import Transcription
-from support import IsolatedAuraTestCase
+from tars.voice.audio import FRAME_SAMPLES, SAMPLE_RATE, AudioManager, resample
+from tars.voice.endpointer import Endpointer
+from tars.voice.listener import VoiceListener
+from tars.voice.speech_to_text import Transcription
+from support import IsolatedTarsTestCase
 
-VOSK_MODEL = Path.home() / ".aura" / "models" / "vosk-model-small-en-us-0.15"
+VOSK_MODEL = Path.home() / ".tars" / "models" / "vosk-model-small-en-us-0.15"
 
 
 def quiet(frames: int) -> list[np.ndarray]:
@@ -132,11 +132,11 @@ class WakeWordTests(unittest.TestCase):
             import vosk  # noqa: F401
         except ImportError:
             raise unittest.SkipTest("vosk not installed")
-        from aura.voice.wake_word import WakeWordDetector
+        from tars.voice.wake_word import WakeWordDetector
 
         cls.detector = WakeWordDetector(VOSK_MODEL)
         cls.samples = {}
-        for key, text in {"wake": "Aura", "hey": "Hey Aura", "other": "Open the calculator please",
+        for key, text in {"wake": "Tars", "hey": "Hey Tars", "other": "Open the calculator please",
                           "trap": "Or a coffee"}.items():
             path = Path(tempfile.mkdtemp()) / f"{key}.wav"
             encoded = base64.b64encode(text.encode("utf-16le")).decode()
@@ -159,7 +159,7 @@ class WakeWordTests(unittest.TestCase):
                 return True
         return False
 
-    def test_hears_aura(self):
+    def test_hears_tars(self):
         self.assertTrue(self.feed(self.samples["wake"]))
         self.assertTrue(self.feed(self.samples["hey"]))
 
@@ -219,7 +219,7 @@ class FakeTranscriber:
         return Transcription(text=self.text)
 
 
-class ListenerTests(IsolatedAuraTestCase):
+class ListenerTests(IsolatedTarsTestCase):
     def make(self, frames, wake=None, speak=None):
         events: queue.Queue = queue.Queue()
         listener = VoiceListener(

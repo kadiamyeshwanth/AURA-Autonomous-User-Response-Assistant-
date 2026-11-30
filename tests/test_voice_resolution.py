@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from aura.voice.audio import AudioManager, InputDevice
+from tars.voice.audio import AudioManager, InputDevice
 
 
 class VoiceResolutionTests(unittest.TestCase):

@@ -1,6 +1,6 @@
 import unittest
 
-from aura.voice.speech_to_text import InputDevice, Transcription
+from tars.voice.speech_to_text import InputDevice, Transcription
 
 
 class VoiceModelTests(unittest.TestCase):

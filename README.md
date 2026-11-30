@@ -1,10 +1,10 @@
-# AURA
+# TARS
 
-**AURA (Autonomous User Response Assistant)** is a Windows desktop assistant built around a real-time 3D robot inspired by TARS from *Interstellar*: four articulated brushed-aluminium slabs that listen, think, gesture while they speak, walk, and fold into a wheel. It listens for a wake word, understands natural-language requests, performs guarded desktop actions, and answers in a deep, calm, slightly mechanical voice with adjustable humor, sarcasm, honesty, and professionalism.
+**TARS** is a Windows desktop assistant named after, and built around, a real-time 3D robot inspired by TARS from *Interstellar*: four articulated brushed-aluminium slabs that listen, think, gesture while they speak, walk, and fold into a wheel. It listens for a wake word, understands natural-language requests, performs guarded desktop actions, and answers in a deep, calm, slightly mechanical voice with adjustable humor, sarcasm, honesty, and professionalism.
 
-> **Status: beta 1.0.0b1.** AURA is a Windows-focused personal assistant. Review the safety notes before enabling automation, plugins, or network access.
+> **Status: beta 1.0.0b1.** TARS is a Windows-focused personal assistant. Review the safety notes before enabling automation, plugins, or network access.
 
-![AURA icon](assets/aura.png)
+![TARS icon](assets/tars.png)
 
 ## Overview
 
@@ -22,12 +22,12 @@ Microphone or typed text
   → TARS animates the state
 ~~~
 
-The language model is **Groq** (cloud, free tier, `openai/gpt-oss-120b`) with a **local Ollama** model (`qwen2.5:7b`) as the automatic fallback. Providers are switchable in config (Groq, Ollama, OpenAI, Gemini, or any OpenAI-compatible endpoint). Keys are read from environment variables only. If no model can answer, AURA says why and still runs direct commands; it never substitutes canned answers.
+The language model is **Groq** (cloud, free tier, `openai/gpt-oss-120b`) with a **local Ollama** model (`qwen2.5:7b`) as the automatic fallback. Providers are switchable in config (Groq, Ollama, OpenAI, Gemini, or any OpenAI-compatible endpoint). Keys are read from environment variables only. If no model can answer, TARS says why and still runs direct commands; it never substitutes canned answers.
 
 ### Setting up the brain
 
 1. Create a free API key at [console.groq.com](https://console.groq.com/keys).
-2. Store it for your Windows user (then restart AURA):
+2. Store it for your Windows user (then restart TARS):
 
    ~~~powershell
    [Environment]::SetEnvironmentVariable("GROQ_API_KEY", "paste-your-key-here", "User")
@@ -45,7 +45,7 @@ The offline fallback needs [Ollama](https://ollama.com) and `ollama pull qwen2.5
 
 The robot is the interface. It is drawn live with OpenGL 3.3 (brushed-metal shading, studio reflections, shadows, a reflective deck) and animated by a mechanical rig: four slabs on one hip axle, each able to swing, slide along its length, and telescope.
 
-| AURA is… | TARS does |
+| TARS is… | TARS does |
 | --- | --- |
 | Idle | Small servo adjustments, an occasional fidget, and it turns to face you when you orbit the camera. Screens show status, time, and the personality dials. |
 | Listening | Straightens and leans in; the screens become a live microphone meter. |
@@ -75,13 +75,13 @@ Change them on the Controls panel or by voice: "set humor to 60 percent", "turn 
 
 ### Voice
 
-AURA speaks with [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), a local neural TTS model (82M parameters, CPU). Its voice is a fixed blend of two deep male voices (`am_onyx` 60% + `bm_lewis` 40%), lowered slightly, with an original mechanical processing chain on top: an original identity, identical in every reply, not a clone of anyone. Replies are spoken sentence by sentence while the model is still writing; markdown, code and links are kept off the audio, and abbreviations, units and technical terms are expanded. Windows SAPI remains as a fallback. Pitch, pace and mechanical character are live sliders.
+TARS speaks with [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), a local neural TTS model (82M parameters, CPU). Its voice is a fixed blend of two deep male voices (`am_onyx` 60% + `bm_lewis` 40%), lowered slightly, with an original mechanical processing chain on top: an original identity, identical in every reply, not a clone of anyone. Replies are spoken sentence by sentence while the model is still writing; markdown, code and links are kept off the audio, and abbreviations, units and technical terms are expanded. Windows SAPI remains as a fallback. Pitch, pace and mechanical character are live sliders.
 
-Voice controls: **TALK** (or click TARS, Ctrl+Space) listens, and interrupts AURA if it is speaking; **Esc** or "stop" interrupts; saying "AURA" while it talks barges in (best with headphones); **MIC** mutes (Ctrl+M); **PAUSE** / resume (Ctrl+P); **REPEAT** (Ctrl+R, or "repeat that"); **LOOP** keeps the conversation going without the wake word.
+Voice controls: **TALK** (or click TARS, Ctrl+Space) listens, and interrupts TARS if it is speaking; **Esc** or "stop" interrupts; saying "TARS" while it talks barges in (best with headphones); **MIC** mutes (Ctrl+M); **PAUSE** / resume (Ctrl+P); **REPEAT** (Ctrl+R, or "repeat that"); **LOOP** keeps the conversation going without the wake word.
 
 ### Memory
 
-AURA remembers lasting facts you tell it (preferences, projects, names) in `memory.json`, retrieves only the ones relevant to each message, and keeps a rolling summary plus recent turns of the conversation in `conversation.json` so context survives restarts. It refuses to store passwords, keys, card/account numbers and ID numbers. View, delete, or switch memory off in Controls → Memory; "Clear conversation" forgets the chat history.
+TARS remembers lasting facts you tell it (preferences, projects, names) in `memory.json`, retrieves only the ones relevant to each message, and keeps a rolling summary plus recent turns of the conversation in `conversation.json` so context survives restarts. It refuses to store passwords, keys, card/account numbers and ID numbers. View, delete, or switch memory off in Controls → Memory; "Clear conversation" forgets the chat history.
 
 ## Implemented capabilities
 
@@ -137,7 +137,7 @@ If activation is unavailable, call the virtual-environment interpreter directly:
 
 Complete the first-run dialog, then use the wake word or the Start button/text input.
 
-## Running AURA
+## Running TARS
 
 ~~~powershell
 python main.py
@@ -171,10 +171,12 @@ Potentially disruptive actions—including deletes, moves, shutdown, Git writes,
 
 ## Data and configuration
 
-AURA stores runtime state in <code>%USERPROFILE%\.aura</code> by default. Set <code>AURA_HOME</code> to use another location.
+TARS stores runtime state in <code>%USERPROFILE%\.tars</code> by default. Set <code>TARS_HOME</code> to use another location.
+
+> **Renamed from AURA.** This project used to be called AURA. On first start, TARS moves an existing <code>%USERPROFILE%\.aura</code> folder to <code>.tars</code> (settings, memories, downloaded models; nothing is copied or lost) and changes a saved wake word of "aura" to "tars". Environment variables are now <code>TARS_*</code> (<code>TARS_HOME</code>, <code>TARS_OLLAMA_HOST</code>, <code>TARS_LLM_API_KEY</code>, …); <code>GROQ_API_KEY</code> and the other provider keys are unchanged.
 
 ~~~text
-%USERPROFILE%\.aura\
+%USERPROFILE%\.tars\
 ├── config.json             settings, including API configuration
 ├── memory.json             remembered facts and paths
 ├── tasks.json              task-list data
@@ -182,28 +184,28 @@ AURA stores runtime state in <code>%USERPROFILE%\.aura</code> by default. Set <c
 ├── plugins\                user Python plugins
 ├── models\                 downloaded speech models
 └── logs\
-    ├── aura.log
+    ├── tars.log
     └── commands.jsonl      masked audit trail
 ~~~
 
 The Controls drawer in the main window holds personality, voice character, and stage options. Tray → Settings controls microphone, wake word, base voice, safety prompts, local-model options, screen awareness, briefing, API, weather, calendar, and project roots.
 
-## Extend AURA
+## Extend TARS
 
 ### Workflows
 
-Put YAML workflows in <code>%USERPROFILE%\.aura\skills\</code>. A workflow maps an exact trigger phrase to normal AURA intents, which still pass through the usual safety policy. See [skills/start_coding.yaml](skills/start_coding.yaml).
+Put YAML workflows in <code>%USERPROFILE%\.tars\skills\</code>. A workflow maps an exact trigger phrase to normal TARS intents, which still pass through the usual safety policy. See [skills/start_coding.yaml](skills/start_coding.yaml).
 
 ### Plugins
 
-Put Python plugins in <code>%USERPROFILE%\.aura\plugins\</code>. A plugin exports <code>PLUGIN</code> (or <code>PLUGINS</code>) with regular-expression patterns and a handler. Start with [examples/plugins/greeter.py](examples/plugins/greeter.py). Use <code>risk="confirm"</code> for a plugin action that needs approval.
+Put Python plugins in <code>%USERPROFILE%\.tars\plugins\</code>. A plugin exports <code>PLUGIN</code> (or <code>PLUGINS</code>) with regular-expression patterns and a handler. Start with [examples/plugins/greeter.py](examples/plugins/greeter.py). Use <code>risk="confirm"</code> for a plugin action that needs approval.
 
 ## Local HTTP API
 
 Enable the API in Settings. It listens on <code>127.0.0.1:8765</code> by default and generates a bearer token in <code>config.json</code> on first start. Commands use the same confirmation flow and policy as UI and voice requests.
 
 ~~~powershell
-$token = (Get-Content "$env:USERPROFILE\.aura\config.json" | ConvertFrom-Json).api_token
+$token = (Get-Content "$env:USERPROFILE\.tars\config.json" | ConvertFrom-Json).api_token
 Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/command" -Headers @{ Authorization = "Bearer $token" } -ContentType "application/json" -Body '{"text":"open calculator","speak":true}'
 ~~~
 
@@ -217,7 +219,7 @@ Setting <code>api_bind</code> to <code>0.0.0.0</code> exposes the service to the
 
 ## Testing
 
-Tests create an isolated <code>AURA_HOME</code> and stub model backends, avoiding personal data and network use.
+Tests create an isolated <code>TARS_HOME</code> and stub model backends, avoiding personal data and network use.
 
 ~~~powershell
 python -m unittest discover -s tests -v
@@ -229,29 +231,29 @@ The suite covers orchestration, parsing, context, security, workflows, plugins, 
 
 ~~~powershell
 python -m pip install pyinstaller
-python -m PyInstaller aura.spec --noconfirm
-.\dist\AURA\AURA.exe --selftest
+python -m PyInstaller tars.spec --noconfirm
+.\dist\TARS\TARS.exe --selftest
 ~~~
 
-Compile [installer/aura.iss](installer/aura.iss) with Inno Setup 6 to make the per-user installer. Uninstall does not remove AURA data.
+Compile [installer/tars.iss](installer/tars.iss) with Inno Setup 6 to make the per-user installer. Uninstall does not remove TARS data.
 
 ## Project layout
 
 ~~~text
 main.py                 entry point and command-line interface
-aura\actions\           Windows, browser, file, productivity, and service actions
-aura\core\              assistant orchestration, planning, context, audit, state
-aura\nlp\               rule parser and local-model fallbacks
-aura\voice\             audio, wake word, endpointing, STT, TTS, voice processing
-aura\tars\              3D TARS: rig, animator, shaders, OpenGL stage, software fallback, screens
-aura\ui\                main window and HUD, settings, tray, onboarding, shared style
-aura\brain\             providers, conversation manager, tools, web research, memory
-aura\personality\       humor/sarcasm/honesty/professionalism dials, persona and per-turn directives
-aura\conversation\      Ollama client for the vision and command-guess features
-aura\knowledge\         local note indexing and retrieval
-aura\security\          risk classification and policy
-aura\skills\            workflow registry
-aura\plugins\           plugin loading
+tars\actions\           Windows, browser, file, productivity, and service actions
+tars\core\              assistant orchestration, planning, context, audit, state
+tars\nlp\               rule parser and local-model fallbacks
+tars\voice\             audio, wake word, endpointing, STT, TTS, voice processing
+tars\stage\              3D TARS: rig, animator, shaders, OpenGL stage, software fallback, screens
+tars\ui\                main window and HUD, settings, tray, onboarding, shared style
+tars\brain\             providers, conversation manager, tools, web research, memory
+tars\personality\       humor/sarcasm/honesty/professionalism dials, persona and per-turn directives
+tars\conversation\      Ollama client for the vision and command-guess features
+tars\knowledge\         local note indexing and retrieval
+tars\security\          risk classification and policy
+tars\skills\            workflow registry
+tars\plugins\           plugin loading
 docs\project-log\       architecture and operations notes
 tests\                   automated tests
 ~~~

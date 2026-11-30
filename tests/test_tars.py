@@ -2,8 +2,8 @@
 import math
 import unittest
 
-from aura.tars.animator import STEP_ANGLE, TarsAnimator
-from aura.tars.rig import BLOCK_W, DEPTH, HEIGHT, PIVOT_Y, SCREEN, WHEEL_RADIUS, Pose, build_parts, foot_point, lowest_point
+from tars.stage.animator import STEP_ANGLE, TarsAnimator
+from tars.stage.rig import BLOCK_W, DEPTH, HEIGHT, PIVOT_Y, SCREEN, WHEEL_RADIUS, Pose, build_parts, foot_point, lowest_point
 
 
 def run(animator: TarsAnimator, seconds: float, dt: float = 1 / 60):

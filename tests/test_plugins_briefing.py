@@ -4,20 +4,20 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aura.actions.results import ExecutionResult
-from aura.actions.system import SystemAction
-from aura.actions.weather import WeatherAction
-from aura.core.assistant import Assistant
-from aura.plugins import PluginRegistry
-from support import IsolatedAuraTestCase
+from tars.actions.results import ExecutionResult
+from tars.actions.system import SystemAction
+from tars.actions.weather import WeatherAction
+from tars.core.assistant import Assistant
+from tars.plugins import PluginRegistry
+from support import IsolatedTarsTestCase
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "plugins" / "greeter.py"
 
 
-class PluginTests(IsolatedAuraTestCase):
+class PluginTests(IsolatedTarsTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.plugins_dir = Path(self.aura_home) / "plugins"
+        self.plugins_dir = Path(self.tars_home) / "plugins"
         self.plugins_dir.mkdir(parents=True)
 
     def test_example_plugin_runs_through_the_assistant(self):
@@ -29,7 +29,7 @@ class PluginTests(IsolatedAuraTestCase):
 
     def test_confirm_plugins_ask_first(self):
         (self.plugins_dir / "risky.py").write_text(
-            "from aura.plugins import Plugin\n"
+            "from tars.plugins import Plugin\n"
             "PLUGIN = Plugin(name='wipe-cache', patterns=[r'^wipe the cache$'], handle=lambda m, c: 'Cache wiped.', risk='confirm')\n"
         )
         assistant = Assistant(dry_run=True)
@@ -48,7 +48,7 @@ class PluginTests(IsolatedAuraTestCase):
 
     def test_plugin_exception_becomes_a_readable_failure(self):
         (self.plugins_dir / "boom.py").write_text(
-            "from aura.plugins import Plugin\n"
+            "from tars.plugins import Plugin\n"
             "def h(m, c):\n    raise RuntimeError('kaboom')\n"
             "PLUGIN = Plugin(name='boom', patterns=[r'^go boom$'], handle=h)\n"
         )
@@ -71,7 +71,7 @@ def fake_fetch(url: str) -> dict:
     }
 
 
-class WeatherAndBriefingTests(IsolatedAuraTestCase):
+class WeatherAndBriefingTests(IsolatedTarsTestCase):
     def test_weather_sentence(self):
         result = WeatherAction(fetch=fake_fetch).today("Hyderabad")
         self.assertEqual(

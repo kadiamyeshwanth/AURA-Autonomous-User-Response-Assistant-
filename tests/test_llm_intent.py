@@ -2,10 +2,10 @@
 import json
 import unittest
 
-from aura.conversation.ollama import OllamaClient
-from aura.core.assistant import Assistant
-from aura.nlp.llm_intent import LLMIntentClassifier
-from support import IsolatedAuraTestCase
+from tars.conversation.ollama import OllamaClient
+from tars.core.assistant import Assistant
+from tars.nlp.llm_intent import LLMIntentClassifier
+from support import IsolatedTarsTestCase
 
 
 class FakeOllama(OllamaClient):
@@ -56,7 +56,7 @@ class ClassifierTests(unittest.TestCase):
             self.assertFalse(LLMIntentClassifier.looks_like_command(phrase), phrase)
 
 
-class AssistantFallbackTests(IsolatedAuraTestCase):
+class AssistantFallbackTests(IsolatedTarsTestCase):
     def test_unmatched_command_like_text_uses_the_classifier_and_reads_back_the_guess(self):
         assistant = Assistant(dry_run=True)
         client = FakeOllama({"intent": "OPEN_FOLDER", "application": "downloads", "confidence": 0.9})
