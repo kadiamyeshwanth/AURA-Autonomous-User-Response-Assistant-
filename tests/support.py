@@ -36,10 +36,20 @@ class IsolatedAuraTestCase(unittest.TestCase):
         self._openai = patch.object(OllamaProvider, "reachable", return_value=False)
         self._openai.start()
 
+        # Nothing a test does may open a window or a browser tab on the developer's desktop.
+        # (A real-mode git test used to open its temporary project folder in Explorer.)
+        self.opened: list[str] = []
+        self._startfile = patch("os.startfile", create=True, side_effect=lambda p, *a, **k: self.opened.append(str(p)))
+        self._startfile.start()
+        self._browser = patch("webbrowser.open", side_effect=lambda url, *a, **k: self.opened.append(url) or True)
+        self._browser.start()
+
         reset_settings()
         self.addCleanup(self._cleanup)
 
     def _cleanup(self) -> None:
+        self._browser.stop()
+        self._startfile.stop()
         self._openai.stop()
         self._ollama.stop()
         self._env.stop()

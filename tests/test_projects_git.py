@@ -99,8 +99,10 @@ class ProjectAndGitTests(IsolatedAuraTestCase):
                 self.assertFalse(result.requires_confirmation)
 
     def test_real_branch_and_commit(self):
-        assistant = Assistant(dry_run=False)
-        assistant.handle("open my BTP project")
+        assistant = Assistant(dry_run=False)        # real git commands, on the temporary repo
+        with patch.object(ProjectAction, "editor_command", return_value=None):
+            assistant.handle("open my BTP project")
+        self.assertEqual(self.opened, [str(self.repo)])   # recorded by the test harness, not opened
         assistant.handle("create a new branch called feature-login")
         self.assertIn("Created and switched to 'feature-login'", assistant.handle("yes").response)
         self.assertEqual(git(self.repo, "branch", "--show-current"), "feature-login")
