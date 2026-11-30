@@ -59,20 +59,23 @@ class ProviderError(Exception):
     COOLDOWN = {"auth": 3600.0, "quota": 900.0, "rate_limit": 30.0, "network": 15.0, "timeout": 10.0,
                 "model": 3600.0, "server": 20.0, "bad_request": 0.0, "unconfigured": 0.0, "empty": 0.0}
 
-    def __init__(self, provider: str, kind: str, detail: str = "") -> None:
-        self.provider = provider
+    def __init__(self, provider: str, kind: str, detail: str = "", retry_after: float | None = None) -> None:
+        self.provider = provider          # provider id: "groq" or "groq:<model>"
         self.kind = kind
         self.detail = detail
+        self.retry_after = retry_after    # seconds, when the server said how long to wait
         super().__init__(f"{provider}: {kind} {detail}".strip())
 
     def explain(self) -> str:
-        name = PRESETS.get(self.provider, {}).get("label", self.provider)
-        env = PRESETS.get(self.provider, {}).get("key_env")
+        base, _, model = self.provider.partition(":")
+        name = PRESETS.get(base, {}).get("label", base) + (f" ({model})" if model else "")
+        env = PRESETS.get(base, {}).get("key_env")
         return {
             "unconfigured": f"{name} has no API key (set {env})." if env else f"{name} isn't configured.",
             "auth": f"{name} rejected the API key.",
             "quota": f"{name} says the account is out of credit or quota.",
-            "rate_limit": f"{name} is rate-limiting requests.",
+            "rate_limit": f"{name} is rate-limiting requests"
+                          + (f" for about {round(self.retry_after)} s." if self.retry_after else "."),
             "network": f"{name} can't be reached.",
             "timeout": f"{name} timed out.",
             "model": f"{name} doesn't have the model '{self.detail}'.",
@@ -104,17 +107,20 @@ PRESETS: dict[str, dict[str, Any]] = {
 class Provider:
     """One OpenAI-compatible chat endpoint."""
 
-    def __init__(self, name: str, settings=None) -> None:
+    def __init__(self, name: str, settings=None, model: str | None = None) -> None:
         preset = PRESETS[name]
         s = settings or get_settings()
         self.name = name
+        self.id = f"{name}:{model}" if model else name   # cooldowns are tracked per id
         self.label = preset["label"]
         self.base_url = (os.getenv(f"AURA_{name.upper()}_BASE_URL") or s.get(f"{name}_base_url")
                          or preset["base_url"] or "").rstrip("/")
         if name == "ollama" and os.getenv("AURA_OLLAMA_HOST"):
             self.base_url = os.getenv("AURA_OLLAMA_HOST", "").rstrip("/") + "/v1"
         self.key_env = preset["key_env"]
-        self.model = str(s.get(preset["model_setting"]) or preset["default_model"])
+        self.model = model or str(s.get(preset["model_setting"]) or preset["default_model"])
+        if model:
+            self.label = f"{preset['label']} ({model.split('/')[-1]})"
         self.timeout = float(preset["timeout"])
         self.local = name == "ollama"
         self._client = None
@@ -158,9 +164,9 @@ class Provider:
     def stream(self, messages: list[dict], tools: list[dict] | None = None, *, temperature: float = 0.7,
                max_tokens: int | None = None, cancel: threading.Event | None = None) -> Iterator[TextDelta | StreamEnd]:
         if not self.configured:
-            raise ProviderError(self.name, "unconfigured")
+            raise ProviderError(self.id, "unconfigured")
         if not self.reachable():
-            raise ProviderError(self.name, "network", "not running")
+            raise ProviderError(self.id, "network", "not running")
         kwargs: dict[str, Any] = {"model": self.model, "messages": messages, "stream": True,
                                   "temperature": temperature}
         if tools:
@@ -170,6 +176,9 @@ class Provider:
             kwargs["max_tokens"] = max_tokens
         if "gpt-oss" in self.model:
             kwargs["extra_body"] = {"reasoning_effort": "low"}   # keep time-to-first-word low for voice
+        elif self.name == "groq" and "qwen3" in self.model:
+            # Qwen3 thinks out loud in <think> tags unless told not to; those must never be spoken.
+            kwargs["extra_body"] = {"reasoning_format": "hidden"}
         try:
             response = self.client().chat.completions.create(**kwargs)
         except Exception as exc:
@@ -229,7 +238,7 @@ class Provider:
 
     def list_models(self) -> list[str]:
         if not self.configured:
-            raise ProviderError(self.name, "unconfigured")
+            raise ProviderError(self.id, "unconfigured")
         try:
             return sorted(m.id for m in self.client().models.list().data)
         except Exception as exc:
@@ -244,7 +253,10 @@ class Provider:
         if isinstance(body, dict):
             code = str(body.get("code") or (body.get("error") or {}).get("code") or "")
         message = str(getattr(exc, "message", "") or exc)[:300]
-        if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
+        if "rate_limit" in code or "rate limit" in message.lower():
+            # Groq reports some models' limits with a non-429 status but this error code.
+            kind = "rate_limit"
+        elif isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
             kind = "auth"
         elif isinstance(exc, openai.RateLimitError):
             kind = "quota" if any(k in (code + message) for k in ("quota", "credit", "billing")) else "rate_limit"
@@ -263,8 +275,10 @@ class Provider:
             kind = "server"
         else:
             kind = "server"
-        logger.warning("LLM %s failed: %s (%s) %s", self.name, kind, name, code)
-        return ProviderError(self.name, kind, message)
+        retry = _retry_after(getattr(exc, "response", None)) if kind in ("rate_limit", "quota") else None
+        logger.warning("LLM %s failed: %s (%s) %s%s", self.id, kind, name, code,
+                       f" retry in {retry:.0f}s" if retry else "")
+        return ProviderError(self.id, kind, message, retry)
 
 
 class OllamaProvider(Provider):
@@ -320,7 +334,7 @@ class OllamaProvider(Provider):
         from urllib.error import HTTPError, URLError
 
         if not self.reachable():
-            raise ProviderError(self.name, "network", "not running")
+            raise ProviderError(self.id, "network", "not running")
         body: dict[str, Any] = {"model": self.model, "messages": self._native_messages(messages), "stream": True,
                                 "keep_alive": self.KEEP_ALIVE,
                                 "options": {"temperature": temperature, "num_ctx": self.NUM_CTX}}
@@ -332,10 +346,10 @@ class OllamaProvider(Provider):
             response = self._post("/api/chat", body, self.timeout)
         except HTTPError as exc:
             detail = exc.read().decode(errors="replace")[:300]
-            raise ProviderError(self.name, "model" if exc.code == 404 else "bad_request",
+            raise ProviderError(self.id, "model" if exc.code == 404 else "bad_request",
                                 self.model if exc.code == 404 else detail) from exc
         except (URLError, TimeoutError, OSError) as exc:
-            raise ProviderError(self.name, "timeout" if isinstance(exc, TimeoutError) else "network", str(exc)) from exc
+            raise ProviderError(self.id, "timeout" if isinstance(exc, TimeoutError) else "network", str(exc)) from exc
 
         calls: list[ToolCall] = []
         finish = None
@@ -348,7 +362,7 @@ class OllamaProvider(Provider):
                         continue
                     data = json.loads(line)
                     if data.get("error"):
-                        raise ProviderError(self.name, "server", str(data["error"])[:200])
+                        raise ProviderError(self.id, "server", str(data["error"])[:200])
                     message = data.get("message") or {}
                     if message.get("content"):
                         yield TextDelta(message["content"])
@@ -363,9 +377,9 @@ class OllamaProvider(Provider):
         except ProviderError:
             raise
         except (TimeoutError, OSError) as exc:
-            raise ProviderError(self.name, "timeout", str(exc)) from exc
+            raise ProviderError(self.id, "timeout", str(exc)) from exc
         except json.JSONDecodeError as exc:
-            raise ProviderError(self.name, "server", "malformed stream") from exc
+            raise ProviderError(self.id, "server", "malformed stream") from exc
         yield StreamEnd([c for c in calls if c.name], finish)
 
     def list_models(self) -> list[str]:
@@ -375,7 +389,37 @@ class OllamaProvider(Provider):
             with urlopen(self.root + "/api/tags", timeout=3) as response:
                 return sorted(m["name"] for m in json.loads(response.read()).get("models", []))
         except Exception as exc:
-            raise ProviderError(self.name, "network", str(exc)) from exc
+            raise ProviderError(self.id, "network", str(exc)) from exc
+
+
+def _duration(text: str) -> float | None:
+    """'33.99s', '7m12s', '1h2m3.5s', '250ms' or plain seconds → seconds."""
+    import re
+
+    text = (text or "").strip()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    total, found = 0.0, False
+    for value, unit in re.findall(r"([\d.]+)\s*(ms|h|m|s)", text):
+        total += float(value) * {"ms": 0.001, "h": 3600, "m": 60, "s": 1}[unit]
+        found = True
+    return total if found else None
+
+
+def _retry_after(response) -> float | None:
+    """How long the server asked us to wait (Retry-After, or Groq's x-ratelimit-reset-* headers)."""
+    if response is None:
+        return None
+    headers = getattr(response, "headers", {}) or {}
+    for name in ("retry-after", "x-ratelimit-reset-tokens", "x-ratelimit-reset-requests"):
+        seconds = _duration(headers.get(name, ""))
+        if seconds:
+            return min(max(seconds, 1.0), 3600.0)
+    return None
 
 
 def _loads(text: str) -> dict:
@@ -387,7 +431,11 @@ def _loads(text: str) -> dict:
 
 
 def make_provider(name: str, settings=None) -> Provider:
-    return OllamaProvider(name, settings) if name == "ollama" else Provider(name, settings)
+    """*name* is a provider id: 'ollama', 'groq', or 'groq:<model>' for one of Groq's extra models."""
+    base, _, model = name.partition(":")
+    if base == "ollama":
+        return OllamaProvider(base, settings)
+    return Provider(base, settings, model or None)
 
 
 class ProviderManager:
@@ -401,8 +449,20 @@ class ProviderManager:
         self.last_used: Provider | None = None
 
     def order(self) -> list[str]:
-        names = self.settings.get("llm_providers") or ["groq", "ollama"]
-        return [n for n in names if n in PRESETS]
+        """Provider ids in the order to try. Groq expands into its primary model and then each
+        fallback model: on the free tier every model has its own token-per-minute budget
+        (measured: 8,000 TPM each), so rotating models before going local keeps answers fast."""
+        ids: list[str] = []
+        for name in self.settings.get("llm_providers") or ["groq", "ollama"]:
+            if name not in PRESETS:
+                continue
+            ids.append(name)
+            if name == "groq":
+                primary = str(self.settings.get("groq_model") or PRESETS["groq"]["default_model"])
+                for model in self.settings.get("groq_fallback_models") or []:
+                    if model and model != primary:
+                        ids.append(f"groq:{model}")
+        return ids
 
     def provider(self, name: str) -> Provider:
         p = self._providers.get(name)
@@ -428,19 +488,29 @@ class ProviderManager:
 
     def fail(self, error: ProviderError) -> None:
         self._errors[error.provider] = error
-        if PRESETS.get(error.provider, {}).get("key_env", "x") is None and error.kind != "model":
+        base = error.provider.split(":")[0]
+        if PRESETS.get(base, {}).get("key_env", "x") is None and error.kind != "model":
             # The local server: if it isn't running, reachable() says so cheaply on every turn;
             # a slow or failed generation must not lock AURA out of its only brain (measured: one
             # 120 s stall turned the next six questions into instant "offline" replies).
             return
-        seconds = ProviderError.COOLDOWN.get(error.kind, 15.0)
+        seconds = error.retry_after or ProviderError.COOLDOWN.get(error.kind, 15.0)
         if seconds:
             self._cooldown[error.provider] = time.monotonic() + seconds
 
     def succeed(self, provider: Provider) -> None:
-        self._errors.pop(provider.name, None)
-        self._cooldown.pop(provider.name, None)
+        self._errors.pop(provider.id, None)
+        self._cooldown.pop(provider.id, None)
         self.last_used = provider
+
+    def soonest_ready(self) -> float | None:
+        """Seconds until the first configured provider leaves a rate-limit cooldown, if any."""
+        now = time.monotonic()
+        waits = [self._cooldown[i] - now for i in self.order()
+                 if i in self._cooldown and self._cooldown[i] > now
+                 and getattr(self._errors.get(i), "kind", "") in ("rate_limit", "quota")
+                 and self.provider(i).configured]
+        return min(waits) if waits else None
 
     def explain_unavailable(self) -> str:
         reasons = []
@@ -453,7 +523,7 @@ class ProviderManager:
                 err = ProviderError(name, "network")
             if err:
                 reasons.append(err.explain())
-        return " ".join(reasons) or "No language model is configured."
+        return " ".join(dict.fromkeys(reasons)) or "No language model is configured."
 
     def status(self) -> list[dict[str, Any]]:
         out = []

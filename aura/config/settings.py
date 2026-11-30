@@ -20,6 +20,8 @@ _DEFAULTS: dict[str, Any] = {
     # Brain: providers are tried in order; keys come from environment variables only
     "llm_providers": ["groq", "ollama"],   # any of groq, ollama, openai, gemini, custom
     "groq_model": "openai/gpt-oss-120b",
+    # Tried in turn when the primary hits its free-tier limit (each model has its own budget)
+    "groq_fallback_models": ["qwen/qwen3.8-27b", "openai/gpt-oss-20b"],
     "local_chat_model": "qwen2.5:7b",      # Ollama model for conversation (pulled with: ollama pull qwen2.5:7b)
     "gemini_model": "gemini-flash-latest",
     "custom_base_url": "",                 # any OpenAI-compatible endpoint (key in AURA_LLM_API_KEY)

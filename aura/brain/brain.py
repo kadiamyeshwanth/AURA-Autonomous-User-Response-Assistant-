@@ -41,6 +41,7 @@ from aura.personality import PersonalityProfile, handle_setting_command
 logger = logging.getLogger(__name__)
 
 MAX_STEPS = 6
+MAX_RATE_WAIT = 12.0     # seconds worth waiting for a rate limit to reset rather than going offline
 _ACTION_TOOLS = {"computer", "write_file", "run_command", "confirmed"}
 _CLAIMS_ACTION = re.compile(
     r"\b(?:is now (?:open|running|closed|playing|muted|set)|has been (?:created|opened|saved|deleted|moved|launched|"
@@ -94,7 +95,8 @@ _GUIDE = """\
 ## How you work
 - You have tools. When the user wants something done on this PC or looked up, do it with a tool \
 instead of explaining how. Never claim something happened unless a tool result says it did. If a \
-tool fails, say so plainly and suggest the next step.
+tool fails, say so plainly and suggest the next step. Only act when the user asked for an action; \
+if an action would merely help (a reminder, a timer, opening something), offer it instead of doing it.
 - Current information: anything time-sensitive (news, prices, releases, versions, sports, "today", \
 "latest") or facts you aren't sure of: use web_search (kind "news" for news), read the best pages \
 with read_webpage when snippets aren't enough, then answer and list the sources you used as markdown \
@@ -182,7 +184,15 @@ class Brain:
                                                "command", needs_confirmation=bool(direct.requires_confirmation)),
                                     emit, started)
 
-            # 4. The model.
+            # 4. The model. If every model is briefly rate-limited (free tiers count tokens per
+            #    minute), a few seconds' wait beats an "offline" answer.
+            if not self.providers.available():
+                wait = self.providers.soonest_ready()
+                if wait is not None and wait <= MAX_RATE_WAIT:
+                    emit(ToolActivity("rate_limit", "start", f"waiting {wait:.0f} s for the model's limit to reset"))
+                    if self._cancel.wait(wait + 0.2):
+                        return self._finish(TurnResult("", True, "cancelled"), emit, started, record=False)
+                    emit(ToolActivity("rate_limit", "done", "resumed"))
             if not self.providers.available():
                 return self._offline(text, emit, started)
             return self._model_turn(text, emit, started)
@@ -224,11 +234,18 @@ class Brain:
         tools = self.tools.schemas()
         tool_names: list[str] = []
         first = (self.providers.available() or [None])[0]
+        prefetched: list[dict] = []
         if injected is None and first is not None and first.local:
             # Small local models rarely decide to use tools on their own (measured: qwen2.5:7b
             # skipped find_files and system_status and made answers up). For clear-cut lookups,
             # run the tool first and let the model explain real results.
             prefetched = self._local_prefetch(user_text, emit)
+        elif injected is None and first is not None and _WANTS_FRESH.search(user_text) \
+                and not _ABOUT_THIS_PC.search(user_text):
+            # Current events are always searched first, whatever the model: measured, Groq's
+            # gpt-oss answered "what's happening in AI today?" from training data, unsourced.
+            prefetched = [self._prefetch_research(user_text, emit)]
+        if prefetched:
             turn.extend(prefetched)
             tool_names.extend(m["tool"] for m in prefetched)
             for m in prefetched:
@@ -238,6 +255,7 @@ class Brain:
         used = None
         errors: list[ProviderError] = []
         confirmation = False
+        rate_waited = False
 
         for _step in range(MAX_STEPS):
             messages = [{"role": "system", "content": system}, *self._window(used), *turn]
@@ -288,7 +306,16 @@ class Brain:
                     self._remember_turn(user_text, partial + " [interrupted]")
                 return self._finish(result, emit, started, first_token=first_token, record=False)
             if end is None:
-                # Every provider failed before saying anything.
+                # Every provider failed before saying anything. If they are only rate-limited
+                # and one resets soon, wait for it (once per turn) instead of giving up.
+                wait = self.providers.soonest_ready()
+                if not rate_waited and wait is not None and wait <= MAX_RATE_WAIT \
+                        and errors and all(e.kind in ("rate_limit", "quota") for e in errors[-3:]):
+                    rate_waited = True
+                    emit(ToolActivity("rate_limit", "start", f"waiting {wait:.0f} s for the model's limit to reset"))
+                    if not self._cancel.wait(wait + 0.2):
+                        emit(ToolActivity("rate_limit", "done", "resumed"))
+                        continue
                 reasons = " ".join(dict.fromkeys(e.explain() for e in errors)) or self.providers.explain_unavailable()
                 return self._offline(user_text, emit, started, reasons=reasons)
 
@@ -451,13 +478,21 @@ class Brain:
 
     def _window(self, provider) -> list[dict]:
         """Recent history that fits the budget; older turns are summarised in the background."""
-        local = provider is None and any(p.local for p in self.providers.available()[:1]) or \
-            (provider is not None and provider.local)
-        budget = 9000 if local else 28000
+        del provider  # one budget for every provider (see below)
+        # Budgets are in characters (~4 per token). Every request re-sends this history, and free
+        # tiers count tokens per minute (Groq: 8,000/min per model), so it stays small; older
+        # context lives in the rolling summary. Measured: a 28k budget exhausted Groq in ~10 turns.
+        budget = 9000
         out: list[dict] = []
         used = 0
-        for msg in reversed(self.history):
-            size = len(str(msg.get("content") or "")) + 40
+        latest = len(self.history) - 2           # the last exchange is kept whole
+        for index in range(len(self.history) - 1, -1, -1):
+            msg = self.history[index]
+            content = str(msg.get("content") or "")
+            if index < latest and msg["role"] != "user" and len(content) > 800:
+                msg = {**msg, "content": content[:800] + " …[trimmed]"}
+                content = msg["content"]
+            size = len(content) + 40
             if used + size > budget and len(out) >= 2:
                 break
             out.append(msg)

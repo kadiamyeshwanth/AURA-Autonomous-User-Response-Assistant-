@@ -18,11 +18,14 @@ import os
 import re
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-BANNED = re.compile(r"how can i (assist|help) you|let me know|feel free|i hope this helps|great question|as an ai\b|"
+# Generic chatbot filler. ("Let me know which subject" is a real question and is allowed.)
+BANNED = re.compile(r"how can i (assist|help) you|let me know if|just let me know|feel free to (ask|reach)|"
+                    r"i hope this helps|great question|as an ai\b|"
                     r"\bsir\b|\bboss\b", re.I)
 CJK = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 
@@ -78,6 +81,8 @@ def main() -> int:
     ap.add_argument("--only", help="use only this provider (groq, ollama, openai, gemini, custom)")
     ap.add_argument("--report", help="write a markdown report here")
     ap.add_argument("--match", help="only run cases whose name or category contains this (comma-separated)")
+    ap.add_argument("--pace", type=float, default=0.0,
+                    help="seconds between questions, to simulate a person talking (free tiers limit tokens/minute)")
     args = ap.parse_args()
 
     tmp = Path(tempfile.mkdtemp(prefix="aura-eval-", dir=Path.home()))
@@ -102,6 +107,8 @@ def main() -> int:
         selected = [c for c in selected if any(k in c["name"].lower() or k in c["category"] for k in keys)]
     for c in selected:
         tools: list[str] = []
+        if args.pace and rows:
+            time.sleep(args.pace)
         result = brain.respond(c["prompt"], lambda e: tools.append(e.name)
                                if isinstance(e, ToolActivity) and e.phase == "done" else None)
         text = result.text

@@ -19,6 +19,7 @@ class FakeProvider:
 
     def __init__(self, name="fake", steps=None, local=False, error=None):
         self.name = name
+        self.id = name
         self.label = name
         self.model = f"{name}-model"
         self.local = local
@@ -338,6 +339,71 @@ class CooldownTests(IsolatedAuraTestCase):
         self.assertNotIn("ollama", manager._cooldown)
         manager.fail(ProviderError("groq", "rate_limit"))
         self.assertIn("groq", manager._cooldown)
+
+
+class RateLimitWaitTests(BrainTestCase):
+    def test_a_short_rate_limit_is_waited_out_instead_of_going_offline(self):
+        class Flaky(FakeProvider):
+            configured = True
+
+            def stream(self, *a, **k):
+                if not self.calls:
+                    self.calls.append("limited")
+                    raise ProviderError(self.name, "rate_limit", retry_after=0.3)
+                yield from super().stream(*a, **k)
+
+        class TimedManager(ProviderManager):
+            def __init__(self, fake):
+                super().__init__()
+                self.fake = fake
+
+            def order(self):
+                return [self.fake.id]
+
+            def provider(self, name):
+                return self.fake
+
+            def available(self):
+                import time as _t
+                return [] if self._cooldown.get(self.fake.id, 0) > _t.monotonic() else [self.fake]
+
+        flaky = Flaky("groq", ["Sixty kilometres per hour."])
+        self.assistant = Assistant(dry_run=True)
+        self.brain = Brain(self.assistant, providers=TimedManager(flaky), rng=random.Random(1))
+        result, events = self.run_turn("How fast is 120 km in 2 hours?")
+        self.assertEqual(result.source, "llm")
+        self.assertIn("Sixty", result.text)
+        self.assertTrue(any(isinstance(e, ToolActivity) and e.name == "rate_limit" for e in events))
+
+
+class GroqRotationTests(IsolatedAuraTestCase):
+    def test_groq_expands_into_its_fallback_models_before_local(self):
+        settings = get_settings()
+        settings.set("llm_providers", ["groq", "ollama"])
+        settings.set("groq_model", "openai/gpt-oss-120b")
+        settings.set("groq_fallback_models", ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"])
+        manager = ProviderManager()
+        self.assertEqual(manager.order(), ["groq", "groq:qwen/qwen3.8-27b", "groq:openai/gpt-oss-20b", "ollama"])
+        self.assertEqual(manager.provider("groq:openai/gpt-oss-20b").model, "openai/gpt-oss-20b")
+
+    def test_rate_limit_cools_down_one_model_for_as_long_as_the_server_says(self):
+        manager = ProviderManager()
+        manager.fail(ProviderError("groq", "rate_limit", retry_after=34.0))
+        self.assertAlmostEqual(manager._cooldown["groq"] - __import__("time").monotonic(), 34.0, delta=1.0)
+        self.assertNotIn("groq:openai/gpt-oss-20b", manager._cooldown)
+        self.assertIn("about 34 s", ProviderError("groq", "rate_limit", retry_after=34.0).explain())
+
+    def test_retry_after_header_parsing(self):
+        from aura.brain.providers import _duration, _retry_after
+
+        self.assertEqual(_duration("33.99s"), 33.99)
+        self.assertEqual(_duration("7m12s"), 432.0)
+        self.assertEqual(_duration("250ms"), 0.25)
+
+        class Resp:
+            headers = {"x-ratelimit-reset-tokens": "7.5s"}
+
+        self.assertEqual(_retry_after(Resp()), 7.5)
 
 
 class OllamaFormatTests(unittest.TestCase):

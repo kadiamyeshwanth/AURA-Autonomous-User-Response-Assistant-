@@ -213,15 +213,11 @@ class ToolRegistry:
 
     def _register_builtins(self) -> None:
         self.add(Tool("computer",
-                      "Perform an action on the user's Windows PC through AURA's command system. Pass one plain "
-                      "English command, e.g. 'open vs code', 'open chrome', 'close notepad', 'open downloads folder', "
-                      "'open youtube.com', 'search youtube for lofi', 'set a timer for 10 minutes', 'remind me at 6 pm "
-                      "to call mom', 'pause music', 'next track', 'volume up', 'mute', 'minimize all windows', "
-                      "'take a screenshot', 'lock the computer', 'battery status', 'what's my IP', 'open my BTP "
-                      "project', 'git status', 'commit with message fix typo', 'add task buy milk', 'list my tasks', "
-                      "'start a focus session for 25 minutes', 'empty the recycle bin', 'create a file called x.txt "
-                      "in documents', 'move report.docx to desktop', 'delete old.txt'. The system asks the user to "
-                      "confirm risky actions itself. One action per call.",
+                      "Do one action on the user's Windows PC via AURA's command system, given as plain English: "
+                      "open/close apps, folders and sites; YouTube search; timers, reminders, tasks, focus sessions; "
+                      "media and volume; windows; screenshot; lock; battery/IP; open a named project; git; move, "
+                      "rename or delete files. E.g. 'open vs code', 'set a timer for 10 minutes', 'pause music'. "
+                      "Risky actions are confirmed with the user automatically.",
                       _obj({"command": _str("A single plain-English command.")}, ["command"]), self._computer))
         self.add(Tool("system_status",
                       "Current CPU, memory, disk, battery, GPU, uptime and the top processes of this PC.",
