@@ -36,7 +36,7 @@ from aura.brain.providers import ProviderError, ProviderManager, StreamEnd, Text
 from aura.brain.tools import PendingAction, ToolRegistry
 from aura.config.settings import get_settings
 from aura.core.models import AssistantState
-from aura.personality import PersonalityProfile, handle_setting_command
+from aura.personality import PersonalityProfile, handle_setting_command, style_corrections
 
 logger = logging.getLogger(__name__)
 
@@ -45,15 +45,18 @@ MAX_RATE_WAIT = 12.0     # seconds worth waiting for a rate limit to reset rathe
 _ACTION_TOOLS = {"computer", "write_file", "run_command", "confirmed"}
 _CLAIMS_ACTION = re.compile(
     r"\b(?:is now (?:open|running|closed|playing|muted|set)|has been (?:created|opened|saved|deleted|moved|launched|"
-    r"started|closed|written|set)|i'?ve (?:opened|created|launched|started|closed|deleted|moved|written|set (?:a|the|up))|"
-    r"i (?:opened|created|launched|closed|deleted|moved)|(?:opening|launching|starting) (?:it|that|[\w .-]{2,30}) now|"
+    r"started|closed|written|set)|i'?ve (?:opened|created|launched|started|closed|deleted|moved|written|"
+    r"saved (?:the|your|it|that|a)|set (?:a|the|up))|"
+    r"i (?:opened|created|launched|closed|deleted|moved|saved (?:the|your|it))|"
+    r"(?:opening|launching|starting) (?:it|that|[\w .-]{2,30}) now|"
     r"(?:saved|created|written|deleted|moved) successfully|(?:file|it) (?:is|was) (?:saved|created)|"
     r"file (?:saved|created|written)|saved (?:it |the file )?(?:to|at|as|in))\b",
     re.I)
 _CLAIMS_LOOKUP = re.compile(
     r"\b(?:no (?:files?|matches|results) (?:named|called|matching|were found|found)|"
-    r"i (?:found|searched|looked up|checked) (?:your|the|for|on)|here (?:are|is) your (?:current|system)|"
-    r"your (?:cpu|memory|ram|battery|disk) (?:usage )?is (?:at |currently )?\d)", re.I)
+    r"i (?:found|searched|looked up|checked) (?:your|the|for|on)|here(?: are|'s| is) your (?:current|system)|"
+    r"your (?:cpu|memory|ram|battery|disk) (?:usage )?is (?:at |currently )?\d|"
+    r"\b(?:cpu|memory|ram|disk)\W{0,6}(?:usage\W{0,4})?\d{1,3}\s?%)", re.I)
 _CLAIMS_MEMORY = re.compile(r"\b(remembered|i'?ll remember|i will remember|i'?ve (?:saved|stored|noted)|"
                             r"saved (?:that|it|this) (?:to|in) (?:my )?memory|noted for (?:later|the future))\b", re.I)
 
@@ -104,9 +107,15 @@ links at the end. If you can't search, say your information may be out of date; 
 - Confirmations: some actions come back "NOT DONE YET". Then ask the user the short yes/no question \
 and stop; the system runs it when they say yes.
 - Memory: when the user shares a lasting fact or preference (name, favourite language, projects, \
-routines) or asks you to remember something, call remember and mention it in a few words. Never store \
-passwords, keys, card or account numbers, or health/financial details. Use the memories below when \
-they're relevant; don't recite them unprompted.
+routines) or asks you to remember something, call remember and mention it in a few words. Save stable, \
+high-level facts about the user as short statements ("building a Pac-Man clone", "prefers Python"): not \
+facts about yourself, not moods, not passing states or progress steps, not details of something already \
+saved. Never store passwords, keys, card or account numbers, or health/financial details. Use the \
+memories below when they're relevant; don't recite them unprompted.
+- Follow-ups refer to what was just discussed: after a weather answer, "and tomorrow?" means tomorrow's \
+weather; after an explanation, "show me an example" means an example of that. If the last turn used a \
+tool, a related follow-up uses the same tool rather than memory. The user should never have to repeat \
+the topic.
 - Your reply is shown on screen and spoken aloud at the same time. Put the spoken essentials in plain \
 sentences; keep the first sentence short. Code goes in fenced code blocks (it is displayed, not \
 read). Avoid tables unless asked. No emoji.
@@ -235,21 +244,21 @@ class Brain:
         tool_names: list[str] = []
         first = (self.providers.available() or [None])[0]
         prefetched: list[dict] = []
-        if injected is None and first is not None and first.local:
-            # Small local models rarely decide to use tools on their own (measured: qwen2.5:7b
-            # skipped find_files and system_status and made answers up). For clear-cut lookups,
-            # run the tool first and let the model explain real results.
-            prefetched = self._local_prefetch(user_text, emit)
-        elif injected is None and first is not None and _WANTS_FRESH.search(user_text) \
-                and not _ABOUT_THIS_PC.search(user_text):
-            # Current events are always searched first, whatever the model: measured, Groq's
-            # gpt-oss answered "what's happening in AI today?" from training data, unsourced.
-            prefetched = [self._prefetch_research(user_text, emit)]
+        if injected is None and first is not None:
+            # Clear-cut lookups run first, for every model, and the model explains real results.
+            # Measured: qwen2.5:7b skipped find_files/system_status and made answers up; Groq's
+            # models invented a whole system report and described "today's" AI news from
+            # training data. Prompt rules alone did not prevent either.
+            prefetched = self._prefetch(user_text, emit)
         if prefetched:
             turn.extend(prefetched)
             tool_names.extend(m["tool"] for m in prefetched)
             for m in prefetched:
                 del m["tool"]
+            # An action already done this turn is not offered again (measured: the model re-ran
+            # write_file after the file was written, got "already exists", and asked to overwrite).
+            done = set(tool_names) & _ACTION_TOOLS
+            tools = [t for t in tools if t["function"]["name"] not in done]
         text_parts: list[str] = []
         first_token: float | None = None
         used = None
@@ -370,7 +379,7 @@ class Brain:
                                        first_token, needs_confirmation=confirmation, tools=tool_names),
                             emit, started, first_token=first_token)
 
-    def _local_prefetch(self, user_text: str, emit) -> list[dict]:
+    def _prefetch(self, user_text: str, emit) -> list[dict]:
         if _SYSTEM_QUESTION.search(user_text):
             return [self._prefetch_tool("system_status", {}, emit, "Current readings from this PC")]
         if m := _WRITE_LITERAL.search(user_text):
@@ -474,6 +483,9 @@ class Brain:
             mem = "## Memory\nThe user has switched long-term memory off. Don't call remember."
         summary = f"## Earlier in this conversation (summary)\n{self.summary}" if self.summary else ""
         directive = profile.turn_directive(self._rng)
+        habits = style_corrections([m["content"] for m in self.history if m["role"] == "assistant"])
+        if habits:
+            directive += " " + " ".join(habits)
         return "\n\n".join(p for p in (profile.persona_prompt(), _GUIDE, env, mem, summary, directive) if p)
 
     def _window(self, provider) -> list[dict]:
@@ -605,16 +617,35 @@ _DIRECT_INTENTS = frozenset({
 """Unambiguous actions and live readings skip the model. Memory, finding/creating files, web
 search and the clock go through it, where the parser's guesses misfire most."""
 
-_WANTS_FRESH = re.compile(r"\b(today|tonight|this (?:week|month|year)|latest|newest|recent(?:ly)?|current(?:ly)?|"
-                          r"right now|news|headlines|just (?:released|announced)|price of|stock|score|who won|"
-                          r"election|release date|20[2-9]\d)\b", re.I)
+class _FreshInfo:
+    """Does a message ask about the world as it is now? ("today" alone isn't enough:
+    "how's it going today?" is small talk — measured, it once triggered a sports-news recital.)"""
+
+    _STRONG = re.compile(r"\b(?:news|headlines|latest|newest|just (?:released|announced)|price of|stock price|"
+                         r"share price|exchange rate|score|who won|election|release date|launched|announced)\b", re.I)
+    _WHEN = re.compile(r"\b(?:today|tonight|this (?:week|month|year)|recent(?:ly)?|current(?:ly)?|right now|"
+                       r"these days|20[2-9]\d)\b", re.I)
+    _WORLD = re.compile(r"\b(?:happening|going on (?:in|with|at)|in the world|industry|market|economy|weather|"
+                        r"game|match|tournament|war|government|minister|president|company|companies|stocks?|"
+                        r"crypto|bitcoin|release|update|version|trend(?:s|ing)?|event|ai\b)", re.I)
+    _SMALL_TALK = re.compile(r"\b(?:how(?:'s| is| are)? (?:it going|you|things|your day)|how have you been|"
+                             r"what(?:'re| are) you (?:doing|up to)|my day)\b", re.I)
+
+    def search(self, text: str) -> bool:
+        if self._SMALL_TALK.search(text):
+            return False
+        return bool(self._STRONG.search(text) or (self._WHEN.search(text) and self._WORLD.search(text)))
+
+
+_WANTS_FRESH = _FreshInfo()
 
 
 _SYSTEM_QUESTION = re.compile(r"\b(?:cpu|ram|memory|gpu|battery|disk space|storage|uptime|processes)\b.*"
                               r"\b(?:using|usage|used|left|status|load|level|running|hogging)\b|"
                               r"\b(?:system status|how(?:'s| is) my (?:pc|computer|laptop|system))\b", re.I)
 _WRITE_LITERAL = re.compile(r"\b(?:save|write|create|make)\s+(?:a\s+)?(?:new\s+)?(?:text\s+)?file\s+(?:at|to|in|called|named)\s+"
-                            r"(\S+)\s+(?:containing|that says|with(?: the)? (?:text|words|content|line))\s*:?\s*(.+)$",
+                            r"(\S+)\s+(?:containing|that says|with)(?:\s+the)?(?:\s+(?:text|words?|content|line))?"
+                            r"\s*:?\s*(.+)$",
                             re.I | re.S)
 _FIND_FILES = re.compile(r"\bfind (?:me )?(?:the |my |all )?(?:files?|documents?|pdfs?)\s+(?:named|called|matching|like)\s+"
                          r"(\S+)(?:\s+(?:in|under|inside)\s+(.+))?", re.I)
@@ -639,7 +670,9 @@ class StyleFilter:
         r"i hope (?:this|that) helps.*|(?:that'?s a )?great question.*|as an ai(?: language model)?,?.*|"
         r"happy to help.*|if you (?:have|need|want) (?:any|anything)\b.*|.*\bjust let me know\b.*|"
         r".*\bfeel free to (?:ask|reach out|let me know|share|tell)\b.*|"
-        r"don'?t hesitate to .*|how does that sound\??)"
+        r"don'?t hesitate to .*|how does that sound\??|glad to be of (?:service|help|assistance).*|"
+        r"if anything else comes up.*|i'?m (?:always )?here (?:if|whenever) you need.*|"
+        r"(?:always )?happy to assist.*|at your service.*)"
         r"[.!?]?\s*$", re.I)
 
     def __init__(self) -> None:
@@ -648,6 +681,9 @@ class StyleFilter:
 
     def feed(self, text: str) -> str:
         self._buf += text
+        if not self._in_code:
+            # Models sometimes glue sentences ("I'm here.Glad to…"); restore the space.
+            self._buf = re.sub(r"([a-z]{2}[.!?])([A-Z][a-z])", r"\1 \2", self._buf)
         out = []
         while True:
             if self._in_code:

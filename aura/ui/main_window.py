@@ -37,13 +37,47 @@ _STAGE_COMMANDS: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"\b(?:step back|back up|walk back(?:ward)?s?|give me (?:some )?space)\b", re.I), "back"),
     (re.compile(r"\b(?:wheel mode|roll(?: around| mode)?|transform|do a roll)\b", re.I), "wheel"),
     (re.compile(r"\bturn around\b", re.I), "turn"),
+    # Gestures only on explicit requests ("make me laugh" is a joke request, not a gesture).
+    (re.compile(r"^\W*(?:(?:hey )?(?:aura|tars)\W*)?(?:take a bow|bow)\W*$", re.I), "bow"),
+    (re.compile(r"^\W*(?:(?:aura|tars)\W*)?(?:do a (?:little |happy )?dance|dance(?: for me)?|happy dance)\W*$", re.I),
+     "excited"),
+    (re.compile(r"^\W*(?:(?:aura|tars)\W*)?(?:nod|give me a nod)\W*$", re.I), "nod"),
+    (re.compile(r"^\W*(?:(?:aura|tars)\W*)?shrug\W*$", re.I), "shrug"),
+    (re.compile(r"^\W*(?:(?:aura|tars)\W*)?tilt(?: your head)?(?: (?:left|right))?\W*$", re.I), "tilt_right"),
+    (re.compile(r"^\W*(?:(?:aura|tars)\W*)?(?:rock|sway)(?: side to side)?\W*$", re.I), "side_side"),
 )
 _STAGE_REPLIES = {
     "walk": ("Coming.", "On my way. Slowly. Dramatically."),
     "back": ("Backing up.", "Giving you some room."),
     "wheel": ("Switching to wheel configuration.", "Wheel mode. Try to keep up."),
     "turn": ("Turning around. And back, since you're still here.",),
+    "bow": ("Thank you. I'll be here all week.", "A bow. Fully articulated."),
+    "excited": ("This is my dance. It's mostly servos.", "Dance protocol engaged. Briefly."),
+    "nod": ("Nodding.",), "shrug": ("Shrug executed.",), "tilt_right": ("Head tilted. Technically, all of me.",),
+    "side_side": ("Swaying. Don't tell anyone.",),
 }
+
+# Body language for ordinary conversation: what the exchange looked like → one gesture.
+_REACT_RULES: tuple[tuple[str, re.Pattern, str], ...] = (
+    ("user", re.compile(r"\b(?:thank(?:s| you)|cheers|appreciate it)\b", re.I), "bow"),
+    ("user", re.compile(r"\b(?:joke|make me laugh|something funny)\b", re.I), "laugh"),
+    ("user", re.compile(r"\b(?:awesome|amazing|great job|well done|you(?:'re| are) (?:the best|great|awesome)|"
+                        r"nailed it|i passed|i got (?:the|a) job)\b", re.I), "excited"),
+    ("user", re.compile(r"^\W*(?:hi|hello|hey|good (?:morning|afternoon|evening))\b", re.I), "nod"),
+    ("reply", re.compile(r"\b(?:i (?:don'?t|do not) know|not sure|no idea|can'?t tell|hard to say)\b", re.I), "shrug"),
+    ("reply", re.compile(r"\?\s*$"), "tilt"),
+)
+
+
+def react_gesture(user_text: str, reply: str, rng: random.Random | None = None) -> str | None:
+    """A fitting gesture for this exchange, or None. Not every reply gets one (60%)."""
+    rng = rng or random
+    for who, pattern, gesture in _REACT_RULES:
+        if pattern.search(user_text if who == "user" else reply):
+            if gesture == "tilt":
+                gesture = rng.choice(("tilt_left", "tilt_right"))
+            return gesture if rng.random() < 0.6 else None
+    return None
 
 
 class MainWindow(QWidget):
@@ -73,6 +107,7 @@ class MainWindow(QWidget):
         self._reply_text = ""
         self._turn_voice = False
         self._turn_confirm = False
+        self._turn_text = ""
 
         self.setWindowTitle("AURA")
         if asset_path("aura.ico").exists():
@@ -553,6 +588,7 @@ class MainWindow(QWidget):
         self._turn_id += 1
         turn = self._turn_id
         self._turn_voice = voice
+        self._turn_text = text
         self._turn_confirm = False
         self._reply_label = None
         self._reply_text = ""
@@ -594,6 +630,10 @@ class MainWindow(QWidget):
             for sentence in self._chunker.flush():
                 self._say_piece(sentence)
             self._turn_confirm = event.needs_confirmation
+            if event.ok and event.source in ("llm", "personality", "command"):
+                gesture = react_gesture(self._turn_text, event.text)
+                if gesture:
+                    self.stage.animator.gesture(gesture)
             self.stage.set_caption(event.text)
             self.drawer.refresh()
             self._update_readout()
@@ -647,3 +687,5 @@ class MainWindow(QWidget):
             animator.turn_to(self.stage.azimuth - self.stage.face_offset + math.pi)
         elif action == "camera":
             self.stage.reset_camera()
+        elif action in animator.GESTURES:
+            animator.gesture(action)

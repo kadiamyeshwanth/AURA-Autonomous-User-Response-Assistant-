@@ -5,6 +5,40 @@ is next. The full roadmap is at the bottom.
 
 ---
 
+## 2026-11-30 — Groq live, lessons from the TARS-AI community project
+
+- Groq key verified (first token 0.09–0.39 s across gpt-oss-120b, qwen3.8-27b,
+  gpt-oss-20b). Free tier: 8,000 tokens/min per model, ~2,000 prompt tokens per
+  AURA request → model rotation, retry-after cooldowns, short waits instead of
+  "offline", 9k-char history budget, current events always searched first.
+- Studied https://github.com/TARS-AI-Community/TARS-AI (CC BY-NC 4.0, parts
+  dual-licensed by AtomikSpace). **No code, keyframes or voice files were
+  copied**: the licence is non-commercial, and its TARS voice is described as
+  AI-generated from the film actor's portrayal. Ideas adopted, in our own
+  words and code:
+  - anti-patterns for sounding fake (status-report openers, reflex similes,
+    movie-script drama, bouncing greetings back, milking a joke) and a
+    repetition check over recent replies (`style_corrections`);
+  - concrete scales: detail as sentence counts for small talk only, humor and
+    sarcasm in five bands;
+  - memory hygiene (stable user facts only) and follow-up/context rules;
+  - body language through the torso "height" — the centre slabs sliding
+    against the outer pair — not just leg swing: `TarsAnimator.gesture()`
+    (laugh, bow, nod, tilt, excited, side-to-side, shrug) via the rig's slide
+    joint, triggered by the exchange (`react_gesture`) or on request.
+- Live testing found fabrications on every model: Groq invented a full system
+  report and "today's" AI news; local and Groq models claimed saved files.
+  Clear-cut lookups (system status, file search, literal file writes, current
+  events) now run before any model answers, the action is not re-offered in
+  the same turn, and the honesty guard learned the new phrasings. Persona no
+  longer encourages "exact numbers" without a source (a model invented compile
+  timings).
+- Fixed the long-standing intermittent API test failure: the HTTP server
+  replied to rejected POSTs without reading the body, and Windows reset the
+  connection ([WinError 10053]). Reproduced before the fix, gone after.
+- Real configuration, paced: 23/25; the two misses were fabrications, fixed and
+  verified on the local model (Groq's quota was exhausted by the day's tests).
+
 ## 2026-11-28 — The brain: LLM, tools, memory, research, neural voice
 
 - Diagnosis first: no LLM had ever answered. OpenAI returned

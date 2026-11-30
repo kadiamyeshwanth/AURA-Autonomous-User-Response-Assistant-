@@ -102,6 +102,27 @@ class AnimatorTests(unittest.TestCase):
         self.assertGreater(animator.tick(1 / 60).alert, 0.9)
         self.assertEqual(run(animator, 1.5)[-1].alert, 0.0)
 
+    def test_gestures_move_stay_grounded_and_settle(self):
+        for name in TarsAnimator.GESTURES:
+            animator = TarsAnimator(seed=2)
+            animator.follow_camera = False
+            run(animator, 0.5)
+            self.assertTrue(animator.gesture(name), name)
+            poses = run(animator, TarsAnimator.GESTURES[name] + 1.5)
+            movement = max(max(abs(s) for s in p.slide) + abs(p.roll) + max(abs(h) for h in p.hips) for p in poses)
+            self.assertGreater(movement, 0.03, name)
+            for pose in poses:
+                self.assertAlmostEqual(lowest_point(pose), 0.0, places=4, msg=name)
+            self.assertIsNone(animator.gesturing, name)
+            self.assertLess(max(abs(s) for s in poses[-1].slide), 0.003, name)
+
+    def test_gestures_wait_while_walking(self):
+        animator = TarsAnimator(seed=1)
+        animator.walk(4)
+        animator.tick(1 / 60)
+        self.assertFalse(animator.gesture("bow"))
+        self.assertFalse(animator.gesture("moonwalk"))
+
     def test_speaking_moves_with_the_voice(self):
         quiet, loud = TarsAnimator(seed=1), TarsAnimator(seed=1)
         for a, level in ((quiet, 0.0), (loud, 1.0)):

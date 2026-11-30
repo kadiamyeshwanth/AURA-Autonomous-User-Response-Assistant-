@@ -55,7 +55,9 @@ The robot is the interface. It is drawn live with OpenGL 3.3 (brushed-metal shad
 | Done / fault | A quick fan-out flourish / a jolt and a red readout. |
 | Notification | Snaps to attention and flashes its screens. |
 
-Say "come here", "step back", "turn around", or "wheel mode" (or use the Controls panel) to make it walk with a compass gait or transform into the eight-spoke wheel and roll. Drag to orbit, scroll to zoom, double-click to reset the camera. Click TARS (or press <kbd>Ctrl</kbd>+<kbd>Space</kbd>) to talk; <kbd>Esc</kbd> interrupts it.
+Say "come here", "step back", "turn around", or "wheel mode" (or use the Controls panel) to make it walk with a compass gait or transform into the eight-spoke wheel and roll.
+
+TARS also has body language, made the way physical TARS builds do it: by sliding the centre slabs against the outer pair rather than only swinging. It laughs at a joke you asked for, bows when thanked, gets excited at good news, tilts when it asks you something, shrugs when it doesn't know, and nods at a greeting (on about 60% of fitting replies, so it doesn't become a tic). Ask directly with "take a bow", "dance", "nod", "shrug", "tilt your head" or "sway". Drag to orbit, scroll to zoom, double-click to reset the camera. Click TARS (or press <kbd>Ctrl</kbd>+<kbd>Space</kbd>) to talk; <kbd>Esc</kbd> interrupts it.
 
 Machines without OpenGL 3.3 get the same robot and animation from a software renderer automatically (or set <code>stage_renderer</code> to <code>software</code>).
 

@@ -77,15 +77,25 @@ class ApiServer:
                 self._send(404, {"error": "not found"})
 
             def do_POST(self):
+                # Read the body before any reply. Answering early and closing with unread data
+                # makes Windows reset the connection, so the client sees "connection aborted"
+                # instead of the 401/404 (this was the intermittent API test failure).
+                try:
+                    length = max(0, int(self.headers.get("Content-Length", "0") or 0))
+                except ValueError:
+                    length = 0
+                if length > 10_000:
+                    self.close_connection = True
+                    if length <= 1_000_000:
+                        self.rfile.read(length)
+                    return self._send(413, {"error": "request too large"})
+                raw = self.rfile.read(length) if length else b""
                 if not self._authorised():
                     return self._send(401, {"error": "missing or invalid token"})
                 if self.path != "/command":
                     return self._send(404, {"error": "not found"})
-                length = int(self.headers.get("Content-Length", "0") or 0)
-                if length > 10_000:
-                    return self._send(413, {"error": "request too large"})
                 try:
-                    data = json.loads(self.rfile.read(length) or b"{}")
+                    data = json.loads(raw or b"{}")
                     text = str(data.get("text", "")).strip()
                 except (ValueError, AttributeError):
                     return self._send(400, {"error": "body must be JSON with a text field"})

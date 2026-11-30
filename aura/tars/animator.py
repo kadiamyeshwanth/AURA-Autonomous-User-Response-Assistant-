@@ -37,6 +37,16 @@ def _ease(p: float) -> float:
     return 0.5 - 0.5 * math.cos(math.pi * p)
 
 
+def _envelope(t: float, duration: float, attack: float = 0.22, release: float = 0.28) -> float:
+    """0 → 1 over the first *attack* share, hold, 1 → 0 over the last *release* share (eased)."""
+    p = t / duration
+    if p < attack:
+        return _ease(p / attack)
+    if p > 1 - release:
+        return _ease((1 - p) / release)
+    return 1.0
+
+
 def _wrap(a: float) -> float:
     return (a + math.pi) % (2 * math.pi) - math.pi
 
@@ -270,6 +280,9 @@ class TarsAnimator:
         self._gesture_weight = Spring(1.0, omega=6.0, zeta=1.0)
         self._fidget: tuple[int, float, float] | None = None   # block, offset, ends_at
         self._next_fidget = 4.0
+        self._slide = [Spring(omega=16.0, zeta=0.55) for _ in range(4)]
+        self._roll = Spring(omega=9.0, zeta=0.6)
+        self._gesture: tuple[str, float] | None = None          # name, started at
 
     # ---- inputs ------------------------------------------------------------
 
@@ -298,6 +311,23 @@ class TarsAnimator:
         self._alert = max(self._alert, strength)
         for s in self._ext:
             s.velocity += 0.25 * strength
+
+    # Body language. Physical TARS builds express themselves mostly by sliding the
+    # centre slabs up and down against the outer pair (torso "height") and by small
+    # asymmetric shifts, not by big swings; these use the rig's slide joint the same way.
+    GESTURES = {"laugh": 1.3, "bow": 2.8, "nod": 1.0, "tilt_left": 2.2, "tilt_right": 2.2,
+                "excited": 1.6, "side_side": 2.4, "shrug": 1.3}
+
+    def gesture(self, name: str) -> bool:
+        """Play a one-shot gesture over the current state. Ignored while walking or rolling."""
+        if name not in self.GESTURES or self.busy or self.in_wheel:
+            return False
+        self._gesture = (name, self._t)
+        return True
+
+    @property
+    def gesturing(self) -> str | None:
+        return self._gesture[0] if self._gesture else None
 
     # ---- locomotion --------------------------------------------------------
 
@@ -352,11 +382,18 @@ class TarsAnimator:
         self._gesture_weight.target = 0.0 if (moving or self.in_wheel) else 1.0
         weight = max(0.0, min(1.0, self._gesture_weight.update(dt)))
         hips, ext, pitch, yaw, bob = self._gesture_targets()
+        slide, roll, g_hips, g_pitch, g_bob = self._gesture_overlay()
         for i in range(4):
-            self._hips[i].target = hips[i]
+            self._hips[i].target = hips[i] + g_hips[i]
             self._ext[i].target = ext[i]
+            self._slide[i].target = slide[i]
             pose.hips[i] += weight * self._hips[i].update(dt)
             pose.extend[i] += weight * self._ext[i].update(dt)
+            pose.slide[i] += weight * self._slide[i].update(dt)
+        self._roll.target = roll
+        pose.roll += weight * self._roll.update(dt)
+        pitch += g_pitch
+        bob += g_bob
         self._pitch.target, self._yaw.target, self._bob.target = pitch, yaw, bob
         lean = weight * self._pitch.update(dt)
         pose.yaw += weight * self._yaw.update(dt)
@@ -402,6 +439,47 @@ class TarsAnimator:
             self._face_timer = 0.0
 
     # ---- gestures ----------------------------------------------------------
+
+    def _gesture_overlay(self) -> tuple[list[float], float, list[float], float, float]:
+        """The active one-shot gesture as offsets: slide[4], roll, hips[4], lean, bob."""
+        slide, hips = [0.0] * 4, [0.0] * 4
+        roll = lean = bob = 0.0
+        if self._gesture is None:
+            return slide, roll, hips, lean, bob
+        name, started = self._gesture
+        duration = self.GESTURES[name]
+        t = self._t - started
+        if t >= duration:
+            self._gesture = None
+            return slide, roll, hips, lean, bob
+        env = _envelope(t, duration)
+        if name == "laugh":                       # the centre slabs bob up in quick bursts
+            for i in INNER:
+                slide[i] = 0.035 * max(0.0, math.sin(2 * math.pi * t / 0.22)) * env
+            lean = -0.03 * env
+        elif name == "bow":                       # lower the torso, lean in, hold, come back
+            for i in OUTER:
+                slide[i] = 0.03 * env
+            lean = 0.22 * env
+        elif name == "nod":                       # two short forward pulses
+            lean = 0.07 * max(0.0, math.sin(2 * math.pi * t / 0.5)) * env
+        elif name in ("tilt_left", "tilt_right"):  # one side high, the body leans the other way
+            side = 1.0 if name == "tilt_right" else -1.0
+            slide[0 if side > 0 else 3] = 0.05 * env
+            roll = -0.07 * side * env
+        elif name == "excited":                   # outer slabs bounce alternately
+            wave = math.sin(2 * math.pi * t / 0.4)
+            slide[0] = 0.035 * max(0.0, wave) * env
+            slide[3] = 0.035 * max(0.0, -wave) * env
+            bob = 0.006 * abs(wave) * env
+        elif name == "side_side":                 # rock from side to side
+            roll = 0.06 * math.sin(2 * math.pi * t / 0.8) * env
+        elif name == "shrug":                     # centre slabs up, outer slabs back a touch
+            for i in INNER:
+                slide[i] = 0.04 * env
+            for i in OUTER:
+                hips[i] = -0.04 * env
+        return slide, roll, hips, lean, bob
 
     def _gesture_targets(self) -> tuple[list[float], list[float], float, float, float]:
         t, st = self._t, self._state_t

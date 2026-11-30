@@ -67,12 +67,36 @@ class ProfileTests(unittest.TestCase):
         self.assertGreater(loose.joke_chance(), strict.joke_chance())
         self.assertEqual(PersonalityProfile(humor=0).joke_chance(), 0.0)
 
+    def test_scale_bands(self):
+        from aura.personality import _scale
+
+        bands = ("a", "b", "c", "d", "e")
+        self.assertEqual([_scale(v, bands) for v in (0, 19, 20, 39, 40, 75, 80, 100)],
+                         ["a", "a", "b", "b", "c", "d", "e", "e"])
+
+    def test_style_corrections_catch_tics(self):
+        from aura.personality import style_corrections
+
+        self.assertEqual(style_corrections(["Rust is a fine choice.", "Binary search halves the range."]), [])
+        # Replies Groq actually gave to four greetings in a row (2026-11-30).
+        status = ["Systems nominal. Battery at 92 %. All functions operational.",
+                  "Running within expected parameters. No anomalies detected.",
+                  "All circuits stable. My coffee intake remains at zero.",
+                  "Status: functional. No errors to report."]
+        self.assertTrue(any("diagnostics readout" in n for n in style_corrections(status)))
+        self.assertFalse(any("diagnostics" in n for n in style_corrections(
+            ["Doing fine. Quiet day, which suits me.", "Not bad. You?", "The system design looks solid."])))
+        bounced = ["Done. And you?", "Sure. What next?", "Noted. Anything else?"]
+        self.assertTrue(any("ended several replies with a question" in n for n in style_corrections(bounced)))
+        similes = ["It works like a charm, like a clock.", "Fast like a rocket."]
+        self.assertTrue(any("similes" in n for n in style_corrections(similes)))
+
     def test_prompt_reflects_the_dials(self):
         prompt = persona_prompt(PersonalityProfile(humor=10, sarcasm=90, honesty=95, response_length="detailed",
                                                    formality="professional"))
         self.assertIn("humor 10%", prompt)
         self.assertIn("straight-faced", prompt)
-        self.assertIn("Sarcasm is turned up", prompt)
+        self.assertIn("Sarcasm 80-100", prompt)
         self.assertIn("blunt", prompt)
         self.assertIn("DETAILED", prompt)
         self.assertIn("PROFESSIONAL", prompt)

@@ -122,6 +122,13 @@ class ApiTests(IsolatedAuraTestCase):
         _, body = self.call("POST", "/command", {"text": "no"}, token=self.api.token)
         self.assertIn("cancelled", body["response"])
 
+    def test_rejected_posts_answer_cleanly_instead_of_resetting_the_connection(self):
+        # Replying before reading the body made Windows reset the socket ([WinError 10053]).
+        body = {"text": "x" * 4000}
+        for _ in range(25):
+            self.assertEqual(self.call("POST", "/command", body, token="wrong")[0], 401)
+            self.assertEqual(self.call("POST", "/elsewhere", body, token=self.api.token)[0], 404)
+
     def test_bad_bodies_are_rejected(self):
         self.assertEqual(self.call("POST", "/command", {}, token=self.api.token)[0], 400)
         self.assertEqual(self.call("POST", "/nope", {"text": "x"}, token=self.api.token)[0], 404)

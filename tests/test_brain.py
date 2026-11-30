@@ -114,7 +114,7 @@ class ConversationTests(BrainTestCase):
     def test_tool_loop_runs_the_tool_and_returns_the_result_to_the_model(self):
         model = FakeProvider("groq", [[call("system_status")], "CPU is fine."])
         self.make(model)
-        result, events = self.run_turn("How is my PC doing?")
+        result, events = self.run_turn("Give me a full readout of the machine")
         self.assertEqual(result.tools, ["system_status"])
         tool_msgs = [m for m in model.calls[1] if m["role"] == "tool"]
         self.assertEqual(len(tool_msgs), 1)
@@ -231,6 +231,43 @@ class HonestyGuardTests(BrainTestCase):
         result, _ = self.run_turn("is budget.xlsx somewhere on this machine, do you think")
         self.assertIn("Correction: nothing actually ran", result.text)
 
+    def test_live_fabrications_are_caught(self):
+        from aura.brain.brain import _CLAIMS_ACTION, _CLAIMS_LOOKUP
+
+        # Replies seen live (2026-11-30) with no tool behind them.
+        self.assertTrue(_CLAIMS_LOOKUP.search("Here's your current system status:\n- **CPU**: 100%\n- **Memory**: 83%"))
+        self.assertTrue(_CLAIMS_ACTION.search("I've saved the file `aura_eval.txt` with the words \"TARS was here\"."))
+        self.assertFalse(_CLAIMS_LOOKUP.search("A CPU runs instructions; memory holds data."))
+
+    def test_system_questions_get_real_readings_from_any_model(self):
+        cloud = FakeProvider("groq", ["You're at 40% CPU."])
+        self.make(cloud)
+        result, _ = self.run_turn("How much memory and CPU am I using right now?")
+        self.assertIn("system_status", result.tools)
+        self.assertTrue(any("system_status tool just ran" in m["content"] for m in cloud.calls[0] if m["role"] == "system"))
+        self.assertNotIn("Correction", result.text)
+
+    def test_a_literal_file_write_runs_once_and_is_not_offered_again(self):
+        import tempfile
+        from pathlib import Path
+
+        folder = Path(tempfile.mkdtemp(dir=Path.home()))
+        self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))
+        target = folder / "note.txt"
+        captured = {}
+
+        class Recording(FakeProvider):
+            def stream(self, messages, tools=None, **kw):
+                captured["tools"] = [t["function"]["name"] for t in tools or []]
+                yield from super().stream(messages, tools, **kw)
+
+        self.make(Recording("groq", ["Saved."]))
+        result, _ = self.run_turn(f"Save a file at {target} containing the words: TARS was here")
+        self.assertEqual(target.read_text().strip(), "TARS was here")
+        self.assertIn("write_file", result.tools)
+        self.assertNotIn("write_file", captured["tools"])
+        self.assertNotIn("Correction", result.text)
+
     def test_latex_becomes_plain_maths(self):
         self.make(FakeProvider("groq", [r"Speed: \[ \frac{120 \text{ km}}{2 \text{ h}} = 60 \text{ km/h} \] done."]))
         result, _ = self.run_turn("what's 120 km over 2 hours as a speed")
@@ -274,6 +311,12 @@ class HonestyGuardTests(BrainTestCase):
         f = StyleFilter()
         out = f.feed("Kotlin, noted. If you have Kotlin questions, feel free to ask. ") + f.flush()
         self.assertEqual(out.strip(), "Kotlin, noted.")
+        # Seen live from gpt-oss-20b: filler plus two sentences glued together.
+        f = StyleFilter()
+        out = f.feed("You're welcome. If anything else comes up, I'm here.Glad to be of service.") + f.flush()
+        self.assertEqual(out.strip(), "You're welcome.")
+        f = StyleFilter()
+        self.assertEqual((f.feed("It compiled.Nice work. ") + f.flush()).strip(), "It compiled. Nice work.")
 
 
 class MemoryTests(BrainTestCase):
@@ -374,6 +417,19 @@ class RateLimitWaitTests(BrainTestCase):
         self.assertEqual(result.source, "llm")
         self.assertIn("Sixty", result.text)
         self.assertTrue(any(isinstance(e, ToolActivity) and e.name == "rate_limit" for e in events))
+
+
+class FreshInfoTests(unittest.TestCase):
+    def test_world_questions_need_sources_small_talk_does_not(self):
+        from aura.brain.brain import _WANTS_FRESH
+
+        for text in ("What's happening in the AI industry today?", "latest NVIDIA GPU", "who won the match last night",
+                     "what's the price of bitcoin right now", "any news on the election?",
+                     "what's the weather doing today in Hyderabad"):
+            self.assertTrue(_WANTS_FRESH.search(text), text)
+        for text in ("how's it going today?", "how are you today", "what are you up to today?",
+                     "I'm tired today", "explain binary search", "my day was long"):
+            self.assertFalse(_WANTS_FRESH.search(text), text)
 
 
 class GroqRotationTests(IsolatedAuraTestCase):
